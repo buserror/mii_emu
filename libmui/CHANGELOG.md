@@ -1,5 +1,38 @@
 # MUI Version Changelog
 
+## 1.4
+
+It took a while to get a new version out, but it is rather massive.
+ 
+* Sticky Menus! Also Refactored the menu logic. Split it into separate files for mouse and keyboard handling because, like mui.h before it, it was just getting too big.
+* New "Growbox" control to resize windows.
+* Added a clipboard manager API, with "Flavors" like old old style macs did.
+* New "Resource Manager" (Also see [ResourceManager](doc/ResourceFile.md)):
+	+ Added a Flattened Device Tree (FDT) parser in *contrib/fdt*. New "dialogs" generated with the Dialog Editor use .dtb files.
+	* Introduced a proper Resource mapping system. You can now initialize MUI with a resource map, which makes managing assets and fonts much less of a headache.
+	* Added a Dialog Editor tool in *tests/*. You can do pretty much all the dialog editing with it, appart from editing popup menu items.
+	* You can zip your resource assets and add them to your executable, the resource map loads them from there with *minizip*
+* Reworked the font system, font caches are now per size/style, and you can now instantiate fonts for use using a small descriptor, for example, "geneva:20:bi" will give you Bold+Italic.
++ Therefore added a "font" property to the controls, so labels and text boxes can now use different fonts.
+* The Text Editor is finally "prime time", no longer marked as WIP in the demo. Pretty chuffed with that.
+<center>
+   <img src="doc/img/text_editor.png" alt="Text Editor"></br>
+   <i>Multi and single line Text Editor</i>
+</center>
+
+* Added some fancy new synthetic text styles including Outline and "Skewytalics".
+<center>
+   <img src="doc/img/new_text_styles.png" alt="New Text Styles"></br>
+   <i>New Text Styles</i>
+</center>
+
+* The Standard Put File API and dialog are now working too... could do with a better API for filtering filenames, but, works for most purpose.
+<center>
+   <img src="doc/img/stdput.png" alt="Standard Put File"></br>
+   <i>Standard Put File</i>
+</center>
+
+
 ## 1.3
 * Split the big mui.h header into smaller headers. It was just getting too big really.
 * Removed *incbin.h* -- this was incompatible with several linkers, and didn't work for webassemly. Now the fonts are just included as C arrays.

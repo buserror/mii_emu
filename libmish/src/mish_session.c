@@ -80,6 +80,7 @@ mish_prepare(
 	FD_ZERO(&m->select.read);
 	FD_ZERO(&m->select.write);
 	TAILQ_INIT(&m->backlog.log);
+	m->backlog.max_lines = MISH_BACKLOG_MAX_LINES;
 	TAILQ_INIT(&m->clients);
 	m->flags = caps;
 	int tty = 0;
@@ -136,12 +137,14 @@ mish_prepare(
 	m->stamp_start = _mish_stamp_ms();
 
 	_mish_input_init(m, &m->origin[0], io[0]);
+	m->origin[0].process_char = _mish_console_process_char;
 	if (dup2(io[1], 1) == -1) {
 		perror("dup2");
 		goto error;
 	}
 	if (!(caps & MISH_CAP_NO_STDERR)) {
 		_mish_input_init(m, &m->origin[1], ie[0]);
+		m->origin[1].process_char = _mish_console_process_char;
 		if (dup2(ie[1], 2) == -1) {
 			perror("dup2");
 			goto error;
@@ -224,19 +227,38 @@ _mish_cmd_quit(
 		int argc,
 		const char * argv[])
 {
+	mish_client_p c = param;
+	mish_p m = c->mish;
+
+	// quitting a daemon over telnet is a mistake waiting to happen:
+	// require an explicit --force unless we are on the local console
+	if (c->input.is_telnet) {
+		int force = 0;
+		for (int i = 1; i < argc; i++)
+			if (!strcmp(argv[i], "--force"))
+				force = 1;
+		if (!force) {
+			printf(MISH_COLOR_RED
+					"mish: refusing to quit over telnet, "
+					"use 'q --force'"
+					MISH_COLOR_RESET "\n");
+			return;
+		}
+	}
+
 	printf(MISH_COLOR_RED
 			"mish: Quitting."
 			MISH_COLOR_RESET "\n");
 
-	mish_p m = param;
 	m->flags |= MISH_QUIT;
 }
 
 MISH_CMD_NAMES(quit, "q", "quit");
 MISH_CMD_HELP(quit,
 		"exit running program",
-		"Close all clients and exit(0)");
-MISH_CMD_REGISTER_KIND(quit, _mish_cmd_quit, 0, MISH_CMD_KIND);
+		"Close all clients and exit(0). "
+		"Over telnet, requires --force");
+MISH_CMD_REGISTER_KIND(quit, _mish_cmd_quit, 0, MISH_CLIENT_CMD_KIND);
 
 #define VT_COL(_c) "\033[" #_c "G"
 
@@ -251,8 +273,8 @@ _mish_cmd_mish(
 			MISH_COLOR_RESET "\n");
 
 	mish_p m = param;
-	printf("Backlog: %6d lines (%5dKB)"  VT_COL(40) "Telnet Port: %5d\n",
-			m->backlog.size,
+	printf("Backlog: %6d/%6d lines (%5dKB)" VT_COL(40) "Telnet Port: %5d\n",
+			m->backlog.size, m->backlog.max_lines,
 			(int)m->backlog.alloc / 1024,
 			m->telnet.port);
 #if 0
@@ -305,7 +327,7 @@ MISH_CMD_HELP(mish,
 		"[cmd...] Displays mish status.",
 		"backlog [clear] [max <n>] - show backlog status\n"
 		"   also set the maximum lines in the backlog\n"
-		"   (0 = unlimited)\n"
+		"   (default " MISH_XSTR(MISH_BACKLOG_MAX_LINES) ", 0 = unlimited)\n"
 		"Show status and a few bits of internals.");
 MISH_CMD_REGISTER_KIND(mish, _mish_cmd_mish, 0, MISH_CMD_KIND);
 

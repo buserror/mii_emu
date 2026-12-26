@@ -262,7 +262,7 @@ static const uint8_t mii_rom_iic_video[] = {
 };
 static mii_rom_t iic_video_rom = {
 	.name = "iic_video",
-	.class = "video",
+	.cls = "video_2c",
 	.description = "Apple IIc Video ROM",
 	.rom = mii_rom_iic_video,
 	.len = 4096,

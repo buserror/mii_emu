@@ -166,7 +166,7 @@ _mii_sm_callback(
 					mii_write_one(mii, spBuffer++, bsize);
 					mii_write_one(mii, spBuffer++, bsize >> 8);
 					mii_write_one(mii, spBuffer++, bsize >> 16);
-					char dname[17] = "\x8MII HD 0        ";
+					char dname[18] = "\x8MII HD 0        ";
 					dname[8] = '0' + spUnit-1;
 					for (int i = 0; i < 17; i++)
 						mii_write_one(mii, spBuffer++, dname[i]);

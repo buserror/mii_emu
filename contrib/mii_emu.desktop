@@ -4,7 +4,7 @@
 Type=Application
 
 # The version of the desktop entry specification to which this file complies
-Version=0.8.0-1
+Version=1.0
 
 # The name of the application
 Name=MII Apple //e Emulator for Linux
@@ -16,7 +16,7 @@ Comment=Modern, clean code, modular Apple //e Emulator
 #Path=
 
 # The executable of the application, possibly with arguments.
-Exec=/usr/bin/mii_emu
+Exec=mii_emu_gl
 
 # The name of the icon that will be used to display this entry
 Icon=mii-icon-64

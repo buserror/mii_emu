@@ -59,7 +59,7 @@ $(eval $(call rom_to_c,contrib/mii_rom_iic_3420033a.bin,iic,main,\
 $(eval $(call rom_to_c,contrib/mii_rom_ssc_3410065a.bin,ssc,ssc,\
 			"Super Serial Card ROM"))
 # 9123fff3442c0e688cc6816be88dd4ab  contrib/mii_rom_iic_video_3410265a.bin
-$(eval $(call rom_to_c,contrib/mii_rom_iic_video_3410265a.bin,iic_video,video,\
+$(eval $(call rom_to_c,contrib/mii_rom_iic_video_3410265a.bin,iic_video,video_2c,\
 			"Apple IIc Video ROM"))
 # 2020aa1413ff77fe29353f3ee72dc295  contrib/mii_rom_disk2_p5_3410037.bin
 $(eval $(call rom_to_c,contrib/mii_rom_disk2_p5_3410037.bin,disk2_p5,disk2_p5,\

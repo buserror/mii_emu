@@ -93,6 +93,8 @@ _mii_nsc_maketime(
 	nsc->pattern = ret;
 }
 
+#define V(_w) _w
+
 /*
  * this is a protothread, so remember no locals that will survive a yield()
  */
@@ -110,9 +112,9 @@ _mii_nsc_access(
 		return false;
 	}
 	mii_nsc_t * nsc = param;
-//	printf("%s PC:%04x access %s addr %04x byte %02x write %d\n",
-//			__func__, nsc->mii->cpu.PC,
-//			bank->name, addr, *byte, write);
+	V(printf("%s PC:%04x access %s addr %04x byte %02x write %d\n",
+			__func__, nsc->mii->cpu.PC,
+			bank->name, addr, *byte, write);)
 	int rd = (addr & 0x4);
 	int bit = addr & 1;
 	bool res = false;
@@ -124,7 +126,7 @@ _mii_nsc_access(
 			nsc->pattern = (nsc->pattern >> 1) | ((uint64_t)bit << 63);
 			int match = nsc->pattern == nsc_pattern;
 			if (match) {
-			//	printf("pattern %016lx %s\n", nsc->pattern, match ? "match" : "");
+				V(printf("pattern %016lx %s\n", nsc->pattern, match ? "match" : "");)
 				break;
 			}
 		}
@@ -133,10 +135,10 @@ _mii_nsc_access(
 	nsc->bitcount = 0;
 	pt_yield(nsc->state);
 	nsc->mode = rd;
-//	printf("%s in %s mode\n", __func__, rd ? "read" : "write");
+	V(printf("%s in %s mode\n", __func__, rd ? "read" : "write");)
 	if (nsc->mode) {
 		_mii_nsc_maketime(nsc);
-	//	printf("time %016lx\n", nsc->pattern);
+		V(printf("time %016lx\n", nsc->pattern);)
 	}
 	do {
 		if (nsc->mode) {
@@ -148,7 +150,7 @@ _mii_nsc_access(
 		pt_yield(nsc->state);
 		nsc->bitcount++;
 	} while (nsc->bitcount < 64 && nsc->mode == rd);
-//	printf("%s done\n", __func__);
+	V(printf("%s done\n", __func__);)
 	pt_end(nsc->state);
 	return res;
 }

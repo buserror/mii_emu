@@ -35,18 +35,30 @@ TOOLS 			=
 TESTS 			= ${BIN}/mish_test \
 				  ${BIN}/mish_vt_test ${BIN}/mish_cmd_test \
 				  ${BIN}/mish_input_test \
-				  ${BIN}/mish_argv_make_test
+				  ${BIN}/mish_argv_make_test \
+				  ${BIN}/mish_pen_test \
+				  ${BIN}/mish_client_input_test \
+				  ${BIN}/mish_telnet_test
 
 all : tools tests
 
 debug: all ${BIN}/mish_debug_test
 	@echo "*** mish_debug_test is dangerous, do not install anywhere"
 
-.PHONY: static shared tools tests
+# pass/fail tests
+CHECKS 			= ${BIN}/mish_client_input_test ${BIN}/mish_pen_test \
+				  ${BIN}/mish_telnet_test
+
+.PHONY: static shared tools tests check
 static: $(LIB)/$(TARGET).a
 shared: ${LIB}/$(TARGET).so.$(SOV)
 tools: $(TOOLS)
 tests: $(TESTS)
+check: $(CHECKS)
+	@for t in $(CHECKS); do \
+		echo "  TEST $$t"; \
+		$$t || exit 1; \
+	done
 
 LIBOBJ			:= ${patsubst %, ${OBJ}/%, ${notdir ${LIBSRC:.c=.o}}}
 $(LIBOBJ)		: | $(OBJ)
@@ -59,7 +71,7 @@ $(LIB)/$(TARGET).so.$(SOV) : $(LIBOBJ) | $(LIB)/$(TARGET).a
 # works. I see no reason why it should not work, as the one a line down
 # has no problem!!
 #$(BIN)/%: | shared
-$(TOOLS) $(TESTS): | shared
+$(TOOLS) $(TESTS): $(LIB)/$(TARGET).so.$(SOV)
 ifeq ($(CC), emcc)
 $(BIN)/%: LDFLAGS_TARGET+=-L${LIB}
 endif
@@ -71,13 +83,14 @@ clean::
 	rm -f $(LIB)/$(TARGET).* $(TOOLS) $(TESTS)
 
 
-install:
+install: $(LIB)/$(TARGET).a $(LIB)/$(TARGET).so.$(SOV) tools
 	mkdir -p $(DESTDIR)/bin/ $(DESTDIR)/lib/ $(DESTDIR)/include/
 	for bin in $(TOOLS); do $(INSTALL) -m 0755 $$bin $(DESTDIR)/bin/$$(basename $$bin) ; done
 	$(INSTALL) -m 644 $(LIB)/$(TARGET).a $(DESTDIR)/lib/
 	$(INSTALL) -m 644 src/mish.h $(DESTDIR)/include/
 	rm -rf $(DESTDIR)/lib/$(TARGET).so*
-	$(INSTALL) -m 644 $(LIB)/$(TARGET).so.$(VERSION).$(SOV) $(DESTDIR)/lib/
+	so=$$(readlink -f $(LIB)/$(TARGET).so.$(SOV)); \
+	$(INSTALL) -m 644 "$$so" $(DESTDIR)/lib/
 	cp -f -d  $(LIB)/{$(TARGET).so.$(SOV),$(TARGET).so} $(DESTDIR)/lib/
 	mkdir -p $(DESTDIR)/lib/pkgconfig
 	sed -e "s|PREFIX|$(PREFIX)|" -e "s|VERSION|$(VERSION)|" \

@@ -14,6 +14,19 @@
 
 #define MISH_MAX_LINE_SIZE	0xffff
 
+/*! The SGR attributes a line was printed with. The 'pen' of the terminal as
+ *  it was when the line started being printed, see mish_pen.c */
+enum {
+	MISH_PEN_BOLD = (1 << 0),
+	MISH_PEN_FAINT = (1 << 1),
+	MISH_PEN_ITALIC = (1 << 2),
+	MISH_PEN_UNDERLINE = (1 << 3),
+	MISH_PEN_BLINK = (1 << 4),
+	MISH_PEN_REVERSE = (1 << 5),
+	MISH_PEN_INVISIBLE = (1 << 6),
+	MISH_PEN_CROSSED = (1 << 7),
+};
+
 struct mish_line_t {
 	TAILQ_ENTRY(mish_line_t) 	self;
 	/* The stamp is made with _mish_get_stamp, which returns epoch
@@ -24,6 +37,11 @@ struct mish_line_t {
 	uint64_t		err: 1, use: 4, draw_stamp: 1,
 					size : 16, len: 16, // len <= size
 					done: 16;	// done <= len
+	/* The 'pen' this line was printed with, so it can be drawn (or drawn
+	 * again, from the scrollback) with the right colors. Colors are the
+	 * xterm-256 palette index plus one, 0 is the terminal default.
+	 */
+	uint64_t		pen_flags: 8, pen_fg: 9, pen_bg: 9;
 	char			line[0];
 };
 

@@ -7,9 +7,15 @@
 CC				= gcc
 
 LIBMUI 			=
-MUI_SRC			:= $(wildcard $(LIBMUI)src/*.c)
+MUI_SRC			:= $(wildcard $(LIBMUI)src/*.c) \
+				   $(wildcard $(LIBMUI)src/mui/*.c) \
+				   $(wildcard $(LIBMUI)contrib/*.c) \
+				   $(wildcard $(LIBMUI)contrib/fdt/*.c)
 
-vpath %.c $(LIBMUI)src $(LIBMUI)mui_shell
+IPATH			:= $(LIBMUI)contrib/fdt
+
+vpath %.c $(LIBMUI)src $(LIBMUI)mui_shell \
+				$(LIBMUI)contrib $(LIBMUI)contrib/fdt
 
 # this is just so we compile the tests if not a submodule
 IS_SUBMODULE 	:= ${wildcard ../ui_gl/mii_mui.h}
@@ -28,10 +34,10 @@ TARGET_LIB		:= $(LIB)/libmui.a
 .PHONY			: mui_shell static tests
 mui_shell		: $(BIN)/mui_shell
 static			: $(TARGET_LIB)
-tests			: | $(TARGET_LIB)
+tests			: mui_shell | $(TARGET_LIB)
 	$(MAKE) -j -C tests
 	@echo " ** To launch the demo, run "
-	@echo "   $(BIN)/mui_shell -f $(LIB)/mui_widgets_demo.so"
+	@echo "   $(BIN)/mui_shell -f $(APP)/mui_widgets_demo.mapp"
 
 $(TARGET_LIB) : $(MUI_OBJ) | $(LIB)
 	@echo "  AR      $@"

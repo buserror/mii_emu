@@ -313,13 +313,17 @@ mii_dd_overlay_prepare(
 {
 	if (dd->overlay.file)
 		return 0;
-	if (!dd->file)
+	if (!dd->file) {
+		printf("%s: %s no base file\n", __func__, dd->name);
 		return -1;
+	}
 	// no overlay for PO disk images (floppy)
-	if (!(dd->file->format == MII_DD_FILE_PO &&
-			dd->file->size != 143360))
+	if ((dd->file->format == MII_DD_FILE_PO && dd->file->size == 143360)) {
+		printf("%s: %s no overlay for (%s) format\n",
+				__func__, dd->name, dd->file->pathname);
 		return 0;
-	printf("%s: %s Preparing Overlay file\n", __func__, dd->name);
+	}
+	printf("%s: %s Preparing Overlay file for %s\n", __func__, dd->name, dd->file->pathname);
 	uint32_t src_blocks = dd->file->size / 512;
 	uint32_t bitmap_size = (src_blocks + 63) / 64;
 	uint32_t blocks_size = src_blocks * 512;
@@ -436,11 +440,14 @@ mii_dd_write(
 				bank,
 				addr, dd->overlay.blocks + blk * 512,
 				blockcount * 512);
-	} else {
+	} else if (dd->file->format == MII_DD_FILE_RAM) {
 		mii_bank_read(
 				bank,
 				addr, dd->file->map + blk * 512,
 				blockcount * 512);
+	} else {
+		printf("%s: %s no overlay, can't write\n", __func__, dd->name);
+		return -1;
 	}
 	return 0;
 }

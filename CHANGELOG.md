@@ -3,6 +3,43 @@
 </p>
 
 # MII Version Changelog
+
+## 1.980.17 aka "Call me"
+Been a while hasn't it? Kinda dug myself a much deeper rabbit hole that I was planning to, the [Dialog Editor](libmui/doc/DialogEditor.md) if libmui respected the best practice for ratio of "Time Spent Building the Tool" vs "Time Saved by using the Tool" in this case about 50:1. But it's finally done, and it's a pretty big deal for the libmui library in any case. And it was fun. So there.
+
+  * Waited 2 years to get to that particular version number.
+  * Tons and tons of changes; plenty of them related to the UI library -- for one thing you got sticky menus so stop complaining. See the [libmui changelog](libmui/CHANGELOG.md) for more details on that.
+  * Redid all the dialogs with the new dialog editor, yanked all the old code that generated them before.
+  * New Audio Goodies:
+     + Working Mockingboard at last.
+     + "Stealth Mockingboard", this allow the mockingboard to share the same slot as the Mouse card. AFAIK I am the only one who figured this could be done. Works in A2Desktop, Total Replay, Ultima IV.
+     + New Reverb; don't expect Cathedral reverb, but it makes a hell of a difference for all the audio in the emulator. Also pretty sure I'm the first to come up with that in a apple 2 emulator.
+  * New UI Bits:
+     + New dialog to configure the Joystick. Pick device, buttons etc. The "Reproject" checkbox remaps the "round" joystick input of modern controllers to the square input expected by classic Apple II software. So if you cannot take off when playing Wingsa of Fury, this is the checkbox you need. Look at the coordinate preview to see how it works.
+       <div align="center">
+         <img src="docs/screen/v1980joystick.png" alt="Joystick Configuration">
+       </div>
+     + New "Prefs" dialog, where we have a few useful settings, and the audio volumes.
+       <div align="center">
+         <img src="docs/screen/v1980_prefs.png" alt="Prefs Dialog">
+       </div>
+     + New "Load Binary" dialog, for people who like to develop -- this starts loading and re-running the same program at the same address, so you can quickly iterate on your code.
+            <div align="center">
+         <img src="docs/screen/v1980loadbin.png" alt="Load Binary Dialog">
+       </div>
+
+  * New Graphic mode, the famous "Mixed DHRES" mode, which is a double-hires mode that allows monochrome AND color to be displayed at the same time. I only know of 2 programs using it (MouseCalc and Extasy drawing program).
+            <div align="center">
+         <img src="docs/screen/v1980mousecalc.png" alt="Mixed DHRES Mode">
+       </div>
+
+  * Added Uthernet II Ethernet card emulation (WIZnet W5100), using the shared
+    lock-free network worker. TCP/UDP use plain host sockets; optional libslirp
+    provides MAC Raw networking without TUN/TAP.
+  	* Added `net` mish command showing network clients, socket states, traffic
+    statistics, per-socket event history and close causes; `net trace on|off`
+    toggles live network tracing.
+
 ## 1.97
  * Video Texture was using 4 times the memory it should have. Oops. Funny case of
    two bugs cancelling each others. Fixed.

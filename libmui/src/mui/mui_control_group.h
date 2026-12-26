@@ -29,7 +29,8 @@ struct mui_control_t;
 struct mui_control_t;
 typedef struct mui_control_group_t {
 	struct {
-		uint hidden : 1;
+		uint hidden : 1,
+			 debug_frame : 1;
 	} flags;
 	TAILQ_ENTRY(mui_control_group_t) self;
 	TAILQ_HEAD(controls, mui_control_t) controls;
@@ -76,6 +77,21 @@ struct mui_control_t *
 mui_control_group_prev(
 		struct mui_control_t * c,
 		mui_controls_flags_e flags);
+// Return the number of controls in a group
+int
+mui_control_group_get_count(
+		struct mui_control_group_t * group);
+
+void
+mui_control_group_show(
+		struct mui_control_group_t * group);
+void
+mui_control_group_hide(
+		struct mui_control_group_t * group);
+void
+mui_control_group_set_visible(
+		struct mui_control_group_t * group,
+		bool			visible);
 
 // return first control in the list of groups.
 struct mui_control_t *

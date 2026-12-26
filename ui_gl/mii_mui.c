@@ -138,8 +138,8 @@ mii_generate_floppy_mesh(
  * This function takes the video frame size and calculate a vertice list and
  * texture coordinates that will be used to draw the video frame.
  *
- * The base rectangle is made from video_frame, split into a grid , that are
- * then distorted to simulate the barell effect of the CRT screen.
+ * The base rectangle is made from video_frame, split into a grid, that are
+ * then optionally distorted to simulate the barrel effect of the CRT screen.
  */
 void
 mii_generate_screen_mesh(
@@ -162,12 +162,18 @@ mii_generate_screen_mesh(
 		for (int i = 0; i <= x_steps; i++) {
 			float x1 = -(width / 2) + ((width / x_steps) * i);
 			float u = (float)i / x_steps;
-			float r1 =  sqrt(x1 * x1 + y1 * y1);
-			float r2 = 1.0 - barell * (r1 * r1);
-			float x2 = x1 * r2;
-			float y2 = y1 * r2;
-			float x3 = r.l + x2 + (width / 2);
-			float y3 = r.t + y2 + (height / 2);
+			float x3, y3;
+			if (ui->config.video.distortion) {
+				float r1 =  sqrt(x1 * x1 + y1 * y1);
+				float r2 = 1.0 - barell * (r1 * r1);
+				float x2 = x1 * r2;
+				float y2 = y1 * r2;
+				x3 = r.l + x2 + (width / 2);
+				y3 = r.t + y2 + (height / 2);
+			} else {
+				x3 = r.l + x1 + (width / 2);
+				y3 = r.t + y1 + (height / 2);
+			}
 #if 0
 			printf("%2dx%2d : x:%4.2f y:%4.2f x1:%4.2f y1:%4.2f\n"
 					"\tr1:%.2f r2:%.2f\n"
@@ -257,6 +263,14 @@ mii_mui_showhide_ui_machine(
 }
 
 void
+mii_mui_toggle_distortion(
+		mii_mui_t * ui )
+{
+	ui->config.video.distortion = !ui->config.video.distortion;
+	mii_generate_screen_mesh(ui);
+}
+
+void
 mii_mui_update_mouse_card(
 		mii_mui_t * ui)
 {
@@ -325,6 +339,9 @@ mii_mui_init(
 	ui->window_size = window_size;
 	ui->mui_alpha = 1.0f;
 	ui->mui_visible = true;
+	// config *is* loaded when calling this, we we reset a few things
+	// but not all of them
+	//ui->config.video.distortion = true;
 	ui->video_frame = mii_mui_get_video_position(ui);
 	mii_generate_screen_mesh(ui);
 

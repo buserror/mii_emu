@@ -20,6 +20,8 @@ mii_audio_init(
 	sink->drv = NULL;
 	sink->mii = mii;
 	SLIST_INIT(&sink->source);
+	mii_audio_sink_volume(sink, 5);
+	mii_audio_reverb_init(&sink->reverb);
 	mii_audio_run(sink);
 }
 
@@ -29,10 +31,25 @@ mii_audio_dispose(
 {
 	if (sink->drv && sink->drv->stop)
 		sink->drv->stop(sink);
+	mii_audio_reverb_dispose(&sink->reverb);
 	while (!SLIST_EMPTY(&sink->source)) {
 		mii_audio_source_t *source = SLIST_FIRST(&sink->source);
 		source->sink = NULL;
 		SLIST_REMOVE_HEAD(&sink->source, self);
+	}
+}
+
+void
+mii_audio_reset(
+		mii_audio_sink_t *sink)
+{
+	mii_audio_source_t *source;
+	SLIST_FOREACH(source, &sink->source, self) {
+		if (source->reset)
+			source->reset(source);
+		mii_audio_frame_reset(&source->fifo);
+		source->last_read = 0;
+		memset(source->fifo.buffer, 0, sizeof(source->fifo.buffer));
 	}
 }
 
@@ -77,7 +94,7 @@ double fastPow(double a, double b) {
 
 // volume from 0 to 10, sets the audio sample multiplier.
 void
-mii_audio_volume(
+mii_audio_source_volume(
 		mii_audio_source_t *s,
 		float volume)
 {
@@ -89,12 +106,24 @@ mii_audio_volume(
 }
 
 void
+mii_audio_sink_volume(
+		mii_audio_sink_t *sink,
+		float volume)
+{
+	if (volume < 0) volume = 0;
+	else if (volume > 10) volume = 10;
+	double mul = (fastPow(10.0, volume / 10.0) / 10.0) - 0.09;
+	sink->vol_multiplier = mul;
+	sink->volume = volume;
+}
+
+void
 mii_audio_add_source(
 		mii_audio_sink_t *sink,
 		mii_audio_source_t *source)
 {
 	source->sink = sink;
-	mii_audio_volume(source, 5);
+	mii_audio_source_volume(source, 5);
 	SLIST_INSERT_HEAD(&sink->source, source, self);
 }
 

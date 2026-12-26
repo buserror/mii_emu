@@ -57,6 +57,8 @@ enum mui_menubar_action_e {
 	MUI_MENUBAR_ACTION_PREPARE 		= FCC('m','b','p','r'),
 	// parameter 'target' is a mui_menuitem_t*
 	MUI_MENUBAR_ACTION_SELECT 		= FCC('m','b','a','r'),
+	MUI_MENUBAR_ACTION_OPEN 		= FCC('m','b','o','p'),
+	MUI_MENUBAR_ACTION_CLOSE 		= FCC('m','b','c','l'),
 };
 /*
  * Menu related.
@@ -70,6 +72,28 @@ mui_menubar_new(
 mui_window_t *
 mui_menubar_get(
 		struct mui_t *	ui );
+
+
+/* Open the menubar, for example if a certain keystroke is detected.
+ * If target_title is provided and is a valid menu title control,
+ * that specific menu will be opened. Otherwise, the first available
+ * menu title is opened.
+ */
+bool
+mui_menubar_open(
+		struct mui_t * ui,
+		mui_control_t *target_title );
+
+// Close any open menus associated with the menubar
+void
+mui_menubar_close(
+		struct mui_t * ui);
+
+/* Turn off any highlighted menu titles */
+mui_window_t *
+mui_menubar_highlight(
+		mui_window_t *	win,
+		bool 			ignored );
 
 /*
  * Add a menu to the menubar. 'items' is an array of mui_menu_item_t
@@ -95,9 +119,3 @@ mui_menubar_add_menu(
 		uint32_t 			menu_uid,
 		mui_menu_item_t * 	items,
 		uint 				count );
-
-/* Turn off any highlighted menu titles */
-mui_window_t *
-mui_menubar_highlight(
-		mui_window_t *	win,
-		bool 			ignored );

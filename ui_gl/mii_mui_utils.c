@@ -1,7 +1,18 @@
-
+/*
+ * mui_mui_utils.c
+ *
+ * Copyright (C) 2024 Michel Pollet <buserror@gmail.com>
+ *
+ * SPDX-License-Identifier: MIT
+ */
 
 #include "mii_mui_utils.h"
 
+/*
+ * This is a group box with an icon and a label
+ * Plus an optional checkbox below, and a button to the right
+ * This is used for selecting floppies, devices etc
+ */
 int
 mii_mui_fileselect_widget( //
 		mii_mui_file_select_t *out,
@@ -12,8 +23,8 @@ mii_mui_fileselect_widget( //
 		const char			  *checkbox_title)
 {
 	mui_t *ui = w->ui;
-	float base_size = mui_font_find(ui, "main")->size;
-	float icons_size = mui_font_find(ui, "icon_small")->size;
+	float base_size = mui_font_find(ui, "main", 0)->size;
+	float icons_size = mui_font_find(ui, "icon_small", 0)->size;
 	float margin = base_size * 0.7;
 
 	mui_control_t * c = NULL;
@@ -30,9 +41,9 @@ mii_mui_fileselect_widget( //
 					(margin/2) + label_size);
 	out->box = c = mui_groupbox_new(w, cp,
 						enclosing_box_title, MUI_CONTROL_TEXTBOX_FRAME);
-	c2_rect_bottom_of(&cf, cp.t,
+	cf = c2_rect_bottom_of(&cf, cp.t,
 			 (c2_rect_height(&cf) / 2));
-	c2_rect_right_of(&cf, cp.l, margin * 0.5);
+	cf = c2_rect_right_of(&cf, cp.l, margin * 0.5);
 	//cf.b = cf.t + icons_size;
 	cf.r = cf.l + icons_size;
 	out->icon = c = mui_textbox_new(w, cf,
@@ -47,7 +58,7 @@ mii_mui_fileselect_widget( //
 						MUI_TEXT_ALIGN_MIDDLE|0);
 	c->state = MUI_CONTROL_STATE_DISABLED;
 
-	c2_rect_right_of(&cf, cp.r, margin);
+	cf = c2_rect_right_of(&cf, cp.r, margin);
 	cf.r = where->r - margin * 0.5;
 	cf.b = cf.t + base_size * 1.1;
 	c2_rect_offset(&cf, 0, (c2_rect_height(&cf) / 2.5));
@@ -56,7 +67,7 @@ mii_mui_fileselect_widget( //
 					cf, MUI_BUTTON_STYLE_NORMAL,
 					button_title , 0);
 	if (checkbox_title) {
-		c2_rect_bottom_of(&cf, cp.b, margin * 0.4);
+		cf = c2_rect_bottom_of(&cf, cp.b, margin * 0.4);
 		cf.l = cp.l + (margin * 0.7);
 		cf.r = cf.l + 200;
 		cf.b = cf.t + base_size;
@@ -64,7 +75,7 @@ mii_mui_fileselect_widget( //
 		out->checkbox = c = mui_button_new(w,
 						cf, MUI_BUTTON_STYLE_CHECKBOX,
 						checkbox_title, 0);
-		c2_rect_right_of(&cf, cf.r, margin * 0.5);
+		cf = c2_rect_right_of(&cf, cf.r, margin * 0.5);
 		cf.r = c2_rect_width(&w->frame) - margin * 1.2;
 		out->warning = c = mui_textbox_new(w, cf,
 						"", NULL,

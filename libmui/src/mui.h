@@ -26,6 +26,9 @@
 #include <mui/mui_control_group.h>
 #include <mui/mui_alert.h>
 #include <mui/mui_stdfile.h>
+#include <mui/mui_resource.h>
+#include <mui/mui_dialog.h>
+#include <mui/mui_debug.h>
 
 #include <control/drawable.h>
 #include <control/button.h>
@@ -35,6 +38,15 @@
 #include <control/listbox.h>
 #include <control/popup.h>
 
+
+struct mui_resource_map_t;
+
+typedef struct mui_clipboard_flavor_t {
+	uint32_t type;
+	void * data;
+	size_t size;
+	TAILQ_ENTRY(mui_clipboard_flavor_t) next;
+} mui_clipboard_flavor_t;
 
 /*
  * This is the head of the mui library, it contains the screen size,
@@ -49,7 +61,10 @@ typedef struct mui_t {
 		mui_color_t 				highlight;
 	}							color;
 	uint16_t 					modifier_keys;
-	mui_time_t 					last_click_stamp[MUI_EVENT_BUTTON_MAX];
+	struct {
+		mui_time_t				stamp;
+		c2_pt_t					where;
+	}							last_click[MUI_EVENT_BUTTON_MAX];
 	int 						draw_debug;
 	int							quit_request;
 	// this is the sum of all the window's dirty regions, inc moved windows etc
@@ -59,19 +74,41 @@ typedef struct mui_t {
 	mui_region_t 				redraw;
 
 	TAILQ_HEAD(, mui_font_t) 	fonts;
+	TAILQ_HEAD(, mui_ttf_t) 	ttfs;
+	TAILQ_HEAD(, mui_font_alias_t) font_aliases;
 	TAILQ_HEAD(windows, mui_window_t) 	windows;
 	mui_window_ref_t 			menubar;
 	mui_window_ref_t 			event_capture;
-	mui_utf8_t 					clipboard;
+	TAILQ_HEAD(mui_clipboard_flavors_t, mui_clipboard_flavor_t) clipboard;
 	mui_timer_group_t			timer;
 	// only used by the text editor, as we can only have one carret
 	mui_timer_id_t				carret_timer;
 	char * 						pref_directory; /* optional */
+	mui_resource_file_t *		res_file;
+	struct mui_resource_map_t *	res_map;
 } mui_t;
 
 void
 mui_init(
 		mui_t *			ui);
+
+/*
+ * Initialize the MUI context with an explicit resource map.
+ * This map will be loaded and its .dtb resources merged into the UI before fonts load.
+ */
+void
+mui_init_with_map(
+		mui_t *			ui,
+		struct mui_resource_map_t *map);
+
+struct mui_resource_map_t *
+mui_get_resource_map(
+		mui_t *			ui);
+
+void
+mui_set_resource_map(
+		mui_t *			ui,
+		struct mui_resource_map_t *map);
 void
 mui_dispose(
 		mui_t *			ui);
@@ -106,6 +143,20 @@ enum {
 // the notification is sent to the menubar, and the menubar will
 // send it to the application.
 void
+mui_clipboard_clear(
+		mui_t * 		ui);
+void
+mui_clipboard_set_flavor(
+		mui_t * 		ui,
+		uint32_t		type,
+		const void * 	data,
+		size_t		 	size);
+const void *
+mui_clipboard_get_flavor(
+		mui_t * 		ui,
+		uint32_t		type,
+		size_t		 *	size);
+void
 mui_clipboard_set(
 		mui_t * 		ui,
 		const uint8_t * utf8,
@@ -138,3 +189,30 @@ mui_has_active_windows(
 uint32_t
 mui_hash(
 		const char * 		inString );
+
+/*
+ * Resource file management
+ */
+/*
+ * Load a resource file from a file, and merge it with the existing one
+ * if any.
+ */
+int
+mui_resource_load_from_file(
+		mui_t *			ui,
+		const char *	pathname);
+/*
+ * Load a resource file from memory, and merge it with the existing one
+ * if any.
+ */
+int
+mui_resource_load_from_mem(
+		mui_t *			ui,
+		const void *	data,
+		size_t 			size);
+/*
+ * Get the resource file handle, if any.
+ */
+mui_resource_file_t *
+mui_get_resource(
+		mui_t *			ui);

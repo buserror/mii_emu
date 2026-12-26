@@ -1,5 +1,5 @@
 
-## libmish TL;DR :
+# libmish TL;DR :
 *libmish* is a library that allows you to add a command prompt to any of your own program. It captures the standard output and standard error file descriptor, create a log with this, and displays it back to you, with a command prompt.
 
 You can then add your own commands to interract with your (running) program. Oh, *libmish* can also serve this to incoming telnet sessions (on a custom port), so you can connect to detached processes too.
@@ -63,7 +63,11 @@ Well, its' already quite useful:
 
   * You can browse the history of the log of your program with Beg/Page Up/Down/End
   * You can telnet in, and check the log too.
-  * You can display command history and use control-P/N to navigate it
+  * You can display command history and navigate it with the arrow keys or control-P/N
+  * The last line of the screen is a fixed prompt row, just above a status line
+    (currently a horizontal rule, showing the "top / total" scroll position on
+    the right while browsing the log); a command longer than the window scrolls
+    horizontally in its row, so the display never wraps or shifts.
   * You can easily "register" your commands, with their own 'help'. 
   * It only requires one single "mish_prepare(...)" call at the start of yout main() to work.
  

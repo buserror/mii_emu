@@ -43,6 +43,8 @@ I wanted something:
     * Adds a small 'attack' filter when playing back to soften the often annoying 'click' of typical audio effects from the apple II.
  * Mouse Card -- mouse isn't captured like in some other emulators.
  * Super Serial Card -- can open a /dev/tty device, or a 'loopback' device.
+ * Uthernet II Ethernet card -- emulates the WIZnet W5100 with TCP/UDP and
+   MAC Raw support (MAC Raw uses optional libslirp, no TAP/root required).
  * No Slot Clock
  * Joystick Support
  * Smartport DMA 'hard drive' card
@@ -69,6 +71,7 @@ I wanted something:
 
    * You need a C compiler, make, and a few libraries:
       * libasound2-dev [ optional, for audio ]
+      * libslirp-dev [ optional, for Uthernet II MAC Raw networking ]
       * libgl-dev
       * libglu-dev
       * libx11-dev
@@ -78,6 +81,8 @@ I wanted something:
    * For more details on development, see [Compiling](docs/Compiling.md)
    * Then just type `make` and it should compile.
    * To run it, just type `build-x86_64-linux-gnu/bin/mii_emu_gl` and it should start.
+   * To build a self-contained AppImage, type `make appimage`; the result is
+     `build-<arch>/mii_emu_gl-<version>-<arch>.AppImage`.
    * If you want to install it, I suggest 'make avail' this will install a symlink into /usr/local/bin pointing back to the source tree, so you can run it from anywhere.
 
 ## Command line options
@@ -133,6 +138,7 @@ You can also use the command line to specify them, and other options.
                 mouse - Mouse card
                eecard - EEPROM 1MB card
                 disk2 - Apple Disk ][
+            uthernet2 - Uthernet II Ethernet card
 
 ## Key Bindings
 There are just a few keys that are mapped for anything useful. List is not exausive, but here are the main ones:
@@ -172,16 +178,16 @@ There are just a few keys that are mapped for anything useful. List is not exaus
      + This allows you to make sure your disk images aren't corrupted when 'hard rebooting' the emulator, if you are in the process of testing/developing a program for example.
 
 ## What it cannot do
- * A2Desktop PT3 player doesn't see keypresses.
+ * ~~A2Desktop PT3 player doesn't see keypresses~~.[Done]
+ * ~~Joystick support is a bit limited.~~[Done]
  * That's about it really, all the other things I tried work
- * Joystick support is a bit limited, no 'mapping' I used a (USB) 8bitdo NES30 Pro, and it works, but it's not perfect. But, I can play choplifter with it, so it's good enough for now... *NOTE* Soon will have it's own config dialog to do mapping.
 
 ## What it could do with
- * The main window is 1280x720 on purpose, so it could do Full Screen.
+ * The main window is 1280x720 on purpose, ~~so it could do Full Screen~~[Done].
  * ~~Port it to Raspbery Pi~~. This was reported to work on a raspi 5.
  * Make a tool to 'flatten' overlay files back into the primary image.
  * Make a UI for the debugger, instead of telnet.
- * A mockingbird sound card emulation [In Progress].
+ * ~~A mockingbird sound card emulation~~ [Done].
 
 <div align="center">
   <img src="docs/screen/screen_total.png" alt="Total Replay">

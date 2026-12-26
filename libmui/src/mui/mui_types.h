@@ -29,7 +29,7 @@ typedef unsigned int uint;
 #endif
 
 #include "bsd_queue.h"
-#include "stb_ttc.h"
+//#include "stb_ttc.h"
 
 /* Four Character Constants are used everywhere. Wish this had become a standard,
  * as it is so handy -- but nope, thus the macro. Annoyingly, the little-
@@ -57,6 +57,7 @@ typedef enum mui_event_e {
 	MUI_EVENT_BUTTONDBL,	// double click
 	MUI_EVENT_WHEEL,
 	MUI_EVENT_DRAG,
+	MUI_EVENT_MOUSEMOVE,
 	// the following ones aren't supported yet
 	MUI_EVENT_TEXT,			// UTF8 sequence [TODO]
 	MUI_EVENT_MOUSEENTER,
@@ -136,6 +137,7 @@ typedef enum mui_modifier_e {
 #define MUI_GLYPH_CONTROL 		""
 #define MUI_GLYPH_SHIFT 		""
 #define MUI_GLYPH_TICK			""	// tickmark for menus
+#define MUI_GLYPH_DIAMOND		""
 #define MUI_GLYPH_SUBMENU		"▶"	// custom, for the hierarchical menus
 #define MUI_GLYPH_IIE			""	// custom, IIe glyph
 #define MUI_GLYPH_POPMARK		"▼"	// custom, popup menu marker

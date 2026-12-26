@@ -34,11 +34,14 @@ int main(
 	mii_init(mii);
     int idx = 1;
     uint32_t flags = MII_INIT_DEFAULT;
-    int r = mii_argv_parse(&g_mii, argc, argv, &idx, &flags);
-    if (r == 0) {
-        printf("mii: Invalid argument %s, skipped\n", argv[idx]);
-    } else if (r == -1)
-		exit(1);
+    while (idx < argc) {
+        int r = mii_argv_parse(&g_mii, argc, argv, &idx, &flags);
+        if (r == 0) {
+            printf("mii: Invalid argument %s, skipped\n", argv[idx]);
+            idx++;
+        } else if (r == -1)
+            exit(1);
+    }
 	mii_prepare(mii, MII_INIT_DEFAULT);
 	int count = 500000;
 

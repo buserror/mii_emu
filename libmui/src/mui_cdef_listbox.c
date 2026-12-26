@@ -11,6 +11,7 @@
 #include <ctype.h>
 
 #include "mui.h"
+#include "mui_priv.h"
 #include "cg.h"
 
 enum {
@@ -58,8 +59,8 @@ mui_ldef_default(
 	switch (op) {
 		case MUI_LDEF_OP_INIT: {
 			mui_ldef_default_t * d = calloc(1, sizeof(*d));
-			d->main = mui_font_find(c->win->ui, "main");
-			d->icons = mui_font_find(c->win->ui, "icons");
+			d->main = mui_font_find(c->win->ui, "main", 0);
+			d->icons = mui_font_find(c->win->ui, "icons", 0);
 			*((mui_ldef_default_t **)io_result) = d;
 		}	break;
 		case MUI_LDEF_OP_DISPOSE:
@@ -68,7 +69,7 @@ mui_ldef_default(
 			break;
 		case MUI_LDEF_OP_DRAW: {
 			mui_drawable_t * dr = io_result;
-			mui_font_t * main = mui_font_find(c->win->ui, "main");
+			mui_font_t * main = mui_font_find(c->win->ui, "main", 0);
 			c2_rect_t f = c->frame;
 			c2_rect_offset(&f, c->win->content.l, c->win->content.t);
 			f.t += elem_index * ((mui_listbox_control_t *)c)->elem_height;
@@ -115,8 +116,8 @@ mui_listbox_draw(
 								lb->elem_height;
 //	printf("%s draw from %d to %d\n", __func__, top_element, bottom_element);
 
-	mui_font_t * icons = mui_font_find(win->ui, "icon_small");
-	mui_font_t * main = mui_font_find(win->ui, "main");
+	mui_font_t * icons = mui_font_find(win->ui, "icon_small", 0);
+	mui_font_t * main = mui_control_get_font(c);
 	mui_color_t highlight = win->ui->color.highlight;
 
 	for (uint ii = top_element;
@@ -230,7 +231,7 @@ mui_listbox_key(
 		case MUI_KEY_PAGEDOWN:	delta = page_size; break;
 		case MUI_KEY_TAB:
 			mui_control_switch_focus(c->win,
-					ev->modifiers & MUI_MODIFIER_SHIFT ? -1 : 0);
+					ev->modifiers & MUI_MODIFIER_SHIFT ? -1 : 1);
 			return true;
 		//	break;
 #if 0
@@ -351,11 +352,28 @@ mui_cdef_listbox(
 {
 	mui_listbox_control_t *lb = (mui_listbox_control_t *)c;
 	switch (what) {
-		case MUI_CDEF_INIT:
+		case MUI_CDEF_GET_DESC: {
+			mui_cdef_default(c, what, param);
+			mui_cdef_desc_t *desc = param;
+			strcpy(desc->compatible, "mui,listbox");
+			// the listbox frame includes the scrollbar
+			desc->bounds = c->frame;
+			desc->bounds.r += (c->frame.r - c->frame.l) / (lb->control.frame.r - lb->control.frame.l) * 0; // wait, this is complex. 
+			// In mui_listbox_new, lbf.r -= main->size; 
+			// So desc->bounds should be the original frame.
+			mui_font_t * main = mui_font_find(c->win->ui, "main", 0);
+			desc->bounds.r += main->size;
+			return true;
+		}
+		case MUI_CDEF_SERIALIZE: {
+			mui_cdef_default(c, what, param);
+			return true;
+		}
+		case MUI_CDEF_INIT: {
 			if (mui_window_isfront(c->win) &&
 						c->win->control_focus.control == NULL)
 				mui_control_set_focus(c);
-			break;
+		}	break;
 		case MUI_CDEF_DISPOSE:
 			// strings for the elements are not owned by the listbox
 			mui_listbox_elems_free(&lb->elems);
@@ -374,6 +392,19 @@ mui_cdef_listbox(
 		case MUI_CDEF_FOCUS: {
 		//	int activate = *(int*)param;
 		//	printf("%s activate %d\n", __func__, activate);
+		}	break;
+		case MUI_CDEF_SET_FRAME: {
+			c2_rect_t *frame = param;
+			// We're being passed the new combined frame.
+			// Split it for the listbox and the scrollbar.
+			mui_font_t * main = mui_font_find(c->win->ui, "main", 0);
+			c2_rect_t sb_frame = *frame;
+			c->frame = *frame;
+			c->frame.r -= main->size;
+			sb_frame.l = sb_frame.r - main->size;
+			mui_control_set_frame(lb->scrollbar, &sb_frame);
+			mui_listbox_prepare(c);
+			return true;
 		}	break;
 	}
 	return false;
@@ -410,7 +441,7 @@ mui_listbox_new(
 {
 	c2_rect_t lbf = frame;
 	c2_rect_t sb = frame;
-	mui_font_t * main = mui_font_find(win->ui, "main");
+	mui_font_t * main = mui_font_find(win->ui, "main", 0);
 	lbf.r -= main->size;
 	sb.l = sb.r - main->size;
 	mui_control_t *c = mui_control_new(
@@ -429,24 +460,20 @@ mui_listbox_prepare(
 		mui_control_t * c)
 {
 	mui_listbox_control_t *lb = (mui_listbox_control_t *)c;
-	c2_rect_t content = C2_RECT_WH(0, 0,
-			c2_rect_width(&c->frame), c2_rect_height(&c->frame));
-	content.b = lb->elems.count * lb->elem_height;
+	int32_t content_height = lb->elems.count * lb->elem_height;
+	int32_t view_height = c2_rect_height(&c->frame);
 
-	c2_rect_offset(&content, 0, lb->scroll);
-	if (content.b < c2_rect_height(&c->frame)) {
-		c2_rect_offset(&content, 0, c2_rect_height(&c->frame) - content.b);
-	}
-	if (content.t > 0) {
-		c2_rect_offset(&content, 0, -content.t);
-	}
-	lb->scroll = content.t;
-	if (c2_rect_height(&content) > c2_rect_height(&c->frame)) {
-		mui_scrollbar_set_max(lb->scrollbar,
-					c2_rect_height(&content));
-		mui_control_set_value(lb->scrollbar, -lb->scroll);
-	//	mui_scrollbar_set_page(lb->scrollbar, c2_rect_height(&c->frame));
+	if (content_height > view_height) {
+		int32_t max_scroll = content_height - view_height;
+		if (lb->scroll > max_scroll)
+			lb->scroll = max_scroll;
+		if (lb->scroll < 0)
+			lb->scroll = 0;
+		mui_scrollbar_set_max(lb->scrollbar, content_height);
+		mui_control_set_value(lb->scrollbar, lb->scroll);
+		mui_scrollbar_set_page(lb->scrollbar, view_height);
 	} else {
+		lb->scroll = 0;
 		mui_scrollbar_set_max(lb->scrollbar, 0);
 		mui_control_set_value(lb->scrollbar, 0);
 		mui_scrollbar_set_page(lb->scrollbar, 0);

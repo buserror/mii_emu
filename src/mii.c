@@ -276,6 +276,11 @@ mii_bank_update_ramworks(
 		bank = 0;
 	if (!mii->ramworks.bank[bank]) {
 		mii->ramworks.bank[bank] = malloc(0x10000);
+		// fill bank with semi random data
+		for (int i = 0; i < 0x10000; i++)
+			mii->ramworks.bank[bank][i] = rand() & 0xff;
+#if 0
+		// count how many banks are allocated, and how many are available
 		int c = 0, a = 0;
 		for (int i = 0; i < 128; i++ ) {
 			if (mii->ramworks.bank[i])
@@ -285,6 +290,7 @@ mii_bank_update_ramworks(
 		}
 		printf("%s: RAMWORKS alloc bank %2d (%dKB / %dKB)\n", __func__,
 				bank, c * 64, a * 64);
+#endif
 	}
 	mii->bank[MII_BANK_AUX_BASE].mem = mii->ramworks.bank[0];
 	mii->bank[MII_BANK_AUX].mem = mii->ramworks.bank[bank];
@@ -648,16 +654,16 @@ mii_keypress(
 /* ramworks came populated in chunks, this duplicates these rows of chips */
 #define B(x) ((unsigned __int128)1ULL << (x))
 static const unsigned __int128 _mii_ramworks3_config[] = {
-	B(0x00)|B(0x01)|B(0x02)|B(0x03),
+	B(0x00)|B(0x01)|B(0x02)|B(0x03),	// 1: 256K
 	B(0x04)|B(0x05)|B(0x06)|B(0x07),
 	B(0x08)|B(0x09)|B(0x0a)|B(0x0b),
-	B(0x0c)|B(0x0d)|B(0x0e)|B(0x0f),
+	B(0x0c)|B(0x0d)|B(0x0e)|B(0x0f),	// 4: 1024K
 	// 512K Expander
 	B(0x10)|B(0x11)|B(0x12)|B(0x13),
 	B(0x14)|B(0x15)|B(0x16)|B(0x17),
 	// 2MB Expander A to one meg
 	B(0x30),B(0x31),B(0x32),B(0x33),
-	B(0x34),B(0x35),B(0x36),B(0x37),
+	B(0x34),B(0x35),B(0x36),B(0x37),	// 8: 2048K
 	// 2MB Expander B
 	B(0x50),B(0x51),B(0x52),B(0x53),
 	B(0x54),B(0x55),B(0x56),B(0x57),
@@ -711,16 +717,20 @@ mii_prepare(
 		mii_t *mii,
 		uint32_t flags )
 {
-//	if (mii->emu == MII_EMU_IIC) {
+	if (mii->emu == MII_EMU_IIC) {
 //		printf("IIC Mode engaged\n");
 //		mii->bank[MII_BANK_ROM].mem = (uint8_t*)&mii_rom_iic[0];
-//	}
+	}
 
-//	int banks = (flags >> MII_INIT_RAMWORKS_BIT) & 0xf;
-	// hard code it for now, doesn't seem to have any detrimental effect
-	int banks = 12;
+	int banks = 0;
+	if (flags & MII_INIT_RAMWORKS) {
+		banks = (flags >> MII_INIT_RAMWORKS_BIT) & 0xff;
+		if (banks == 0)
+			banks = 12;
+	}
 	if (banks > 12)
 		banks = 12;
+	mii->ramworks.avail = 0;
 	for (int i = 0; i < banks; i++)	// add available banks
 		mii->ramworks.avail |= _mii_ramworks3_config[i];
 
@@ -791,6 +801,7 @@ mii_reset(
 	}
 	mii->mem_dirty = 1;
 	mii_page_table_update(mii);
+	mii_audio_reset(&mii->audio);
 	for (int i = 0; i < 7; i++) {
 		if (mii->slot[i].drv && mii->slot[i].drv->reset)
 			mii->slot[i].drv->reset(mii, &mii->slot[i]);
@@ -1042,7 +1053,7 @@ _mii_cpu_direct_access_cb(
 	}
 	mii_mem_access(mii, addr, &mii->cpu_state.data, wr, true);
 	// if any registered IRQ is raise, raise the CPU IRQ
-	mii->cpu_state.irq = mii->cpu_state.irq | !!mii->irq.raised;
+	mii->cpu_state.irq = !!mii->irq.raised;
 
 	return mii->cpu_state;
 }

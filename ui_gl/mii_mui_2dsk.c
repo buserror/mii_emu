@@ -57,7 +57,33 @@ _size_string(
 		size_t s,
 		char *out,
 		int out_size,
-		uint16_t flags);
+		uint16_t flags)
+{
+	if (s < 1024) {
+		snprintf(out, out_size, "%ld", s);
+		return;
+	}
+	s /= 1024;
+	if (s < 1024)
+		snprintf(out, out_size, "%ldK", s);
+	else if (s < 1024*1024) {
+		long r = ((s * 10) / (1024) % 10);
+		if (r == 0 && (flags & 1))
+			snprintf(out, out_size, "%ldM",
+					s / (1024));
+		else
+			snprintf(out, out_size, "%ld.%ldM",
+					s / (1024), r);
+	} else {
+		long r = ((s * 10) / (1024 * 1024) % 10);
+		if (r == 0 && (flags & 1))
+			snprintf(out, out_size, "%ldG",
+					s / (1024 * 1024));
+		else
+			snprintf(out, out_size, "%ld.%ldG",
+					s / (1024 * 1024), r);
+	}
+}
 
 static int
 _mii_floppy_check_file(
@@ -106,7 +132,7 @@ _mii_floppy_check_file(
 	}
 	if (out->error)
 		return -1;
-	if (want_size && st.st_size != want_size) {
+	if (want_size && st.st_size != (long)want_size) {
 		char stt[64];
 		long delta = want_size - st.st_size;
 		_size_string(delta < 0 ? -delta : delta, stt, sizeof(stt)-2, 1);
@@ -205,10 +231,11 @@ mii_mui_2dsk_load_conf(
 			(config->drive[i].wp || config->drive[i].ro_file ||
 				config->drive[i].ro_format) ? 1 : 0);
 	}
-	if (ok)
-		mui_control_set_state(m->load, MUI_CONTROL_STATE_NORMAL);
-	else
-		mui_control_set_state(m->load, MUI_CONTROL_STATE_DISABLED);
+	if (ok) {
+		if (m->load) mui_control_set_state(m->load, MUI_CONTROL_STATE_NORMAL);
+	} else {
+		if (m->load) mui_control_set_state(m->load, MUI_CONTROL_STATE_DISABLED);
+	}
 }
 
 static int
@@ -313,76 +340,61 @@ mii_mui_load_2dsk(
 		uint8_t drive_kind)
 {
 	mui_t *ui = mui;
-	float base_size = mui_font_find(ui, "main")->size;
-	float margin = base_size * 0.7;
+
 	mui_window_t *w = mui_window_get_by_id(mui, MII_2DSK_WINDOW_ID);
 	if (w) {
 		mui_window_select(w);
 		return w;
 	}
-	c2_pt_t where = {};
-	c2_rect_t wpos = C2_RECT_WH(where.x, where.y, 640, 370);
-	c2_rect_offset(&wpos,
-		(ui->screen_size.x / 2) - (c2_rect_width(&wpos) / 2),
-		(ui->screen_size.y * 0.45) - (c2_rect_height(&wpos) / 2));
+
+	w = mui_dialog_load(mui, "edit_disk_2", MUI_WINDOW_LAYER_MODAL, sizeof(mii_mui_2dsk_t));
+	if (!w) {
+		printf("%s: failed to load edit_disk_2 dialog from resources\n", __func__);
+		return NULL;
+	}
+	mii_mui_2dsk_t *m = (mii_mui_2dsk_t*)w;
+	printf("%s: edit_disk_2 loaded from resources\n", __func__);
+	mui_window_set_id(w, MII_2DSK_WINDOW_ID);
+	m->drive_kind = drive_kind;
 
 	char *label;
 	asprintf(&label, "Select Files for %s 1&2 (Slot %d)",
 				drive_kind == MII_2DSK_SMARTPORT ? "SmartPort" : "Disk II",
 				config->slot_id + 1);
-	w = mui_window_create(mui, wpos, NULL, MUI_WINDOW_LAYER_MODAL,
-					label, sizeof(mii_mui_2dsk_t));
+	mui_window_set_title(w, label);
 	free(label);
-	mui_window_set_id(w, MII_2DSK_WINDOW_ID);
-	mii_mui_2dsk_t * m = (mii_mui_2dsk_t*)w;
-	m->drive_kind = drive_kind;
 
-	mui_control_t * c = NULL;
-	c2_rect_t cf;
-	cf = C2_RECT_WH(0, 0, base_size * 4, base_size * 1.4);
-	c2_rect_left_of(&cf, c2_rect_width(&w->content), margin);
-	c2_rect_top_of(&cf, c2_rect_height(&w->content), margin);
-	m->load = c = mui_button_new(w,
-					cf, MUI_BUTTON_STYLE_DEFAULT,
-					"OK", MII_2DSK_SAVE);
-	c->key_equ = MUI_KEY_EQU(0, 13);
-	c2_rect_left_of(&cf, cf.l, margin);
-	c = mui_button_new(w,
-					cf, MUI_BUTTON_STYLE_NORMAL,
-					"Cancel", MII_2DSK_CANCEL);
-	c->key_equ = MUI_KEY_EQU(0, 27);
+	// Center it
+	c2_rect_t wpos = w->frame;
+	c2_coord_t width = c2_rect_width(&wpos);
+	c2_coord_t height = c2_rect_height(&wpos);
+	wpos.l = (ui->screen_size.x / 2) - (width / 2);
+	wpos.t = (ui->screen_size.y * 0.4) - (height / 2);
+	wpos.r = wpos.l + width;
+	wpos.b = wpos.t + height;
+	mui_window_set_frame(w, wpos);
 
-	c2_rect_set(&cf, margin, (margin / 2),
-					c2_rect_width(&w->frame) - margin,
-					(margin / 2) + base_size);
-	c2_rect_t cp = cf;
-	cp.l -= margin * 0.2;
-	cp.b += base_size * 1.3;
+	m->load = mui_control_get_by_id(w, MII_2DSK_SAVE);
+	m->drive[0].button = mui_control_get_by_id(w, MII_2DSK_SELECT1);
+	m->drive[0].checkbox = mui_control_get_by_id(w, MII_2DSK_WP1);
+	m->drive[0].fname = mui_control_get_by_id(w, FCC('f','n','1',' '));
+	m->drive[0].icon = mui_control_get_by_id(w, FCC('i','c','1',' '));
+	m->drive[0].warning = mui_control_get_by_id(w, FCC('w','a','r','1'));
+	m->drive[1].button = mui_control_get_by_id(w, MII_2DSK_SELECT2);
+	m->drive[1].checkbox = mui_control_get_by_id(w, MII_2DSK_WP2);
+	m->drive[1].fname = mui_control_get_by_id(w, FCC('f','n','2',' '));
+	m->drive[1].icon = mui_control_get_by_id(w, FCC('i','c','2',' '));
+	m->drive[1].warning = mui_control_get_by_id(w, FCC('w','a','r','2'));
+
 	for (int i = 0; i < 2; i++) {
-		mii_mui_file_select_t * fs = &m->drive[i];
-		mii_mui_fileselect_widget(fs, w, &cp,
-			i == 0 ? "Drive 1:" : "Drive 2:",
-			"Select…",
-			"Write Protect");
-		m->drive[i].button->uid = i == 0 ? MII_2DSK_SELECT1 : MII_2DSK_SELECT2;
-		m->drive[i].button->key_equ = MUI_KEY_EQU(MUI_MODIFIER_ALT, '1' + i);
 		if (drive_kind == MII_2DSK_SMARTPORT)
-			m->drive[i].checkbox->state = MUI_CONTROL_STATE_DISABLED;
+			mui_control_set_state(m->drive[i].checkbox, MUI_CONTROL_STATE_DISABLED);
 		else {
 			mui_control_set_title(m->drive[i].icon, MUI_ICON_FLOPPY5);
 		}
-		m->drive[i].checkbox->uid = i == 0 ? MII_2DSK_WP1 : MII_2DSK_WP2;
-
-		c2_rect_bottom_of(&cp, cp.b, margin);
 	}
-	cp = m->drive[1].box->frame;
-	cp.b = cp.t + 2;
-	c2_rect_top_of(&cp, m->drive[1].box->frame.t, margin * 0.4);
-	cp.l = margin * 4;
-	cp.r = c2_rect_width(&w->frame) - margin * 4;
-	c = mui_separator_new(w, cp);
 
-	c = mui_controls_first(&w->controls, MUI_CONTROLS_ALL);
+	mui_control_t * c = mui_controls_first(&w->controls, MUI_CONTROLS_ALL);
 	for (; c; c = mui_controls_next(c, MUI_CONTROLS_ALL)) {
 		if (mui_control_get_uid(c) == 0)
 			continue;
@@ -390,8 +402,8 @@ mii_mui_load_2dsk(
 	}
 	m->dst = config;
 	m->config = *config;
-	mii_mui_2dsk_load_conf(m, config);
+	mii_mui_2dsk_load_conf(m, &m->config);
 
+	mui_window_show(w);
 	return w;
 }
-

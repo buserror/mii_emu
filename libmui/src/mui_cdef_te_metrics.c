@@ -47,23 +47,23 @@ _mui_make_sel_rects(
 	if (start_line == end_line) {
 		// single line selection
 		sel->first = (c2_rect_t) {
-			.l = frame.l + line->e[start_index].x,
+			.l = frame.l + line->x + line->e[start_index].x,
 			.t = frame.t + line->t,
-			.r = frame.l + line->e[end_index].x,
+			.r = frame.l + line->x + line->e[end_index].x,
 			.b = frame.t + line->b,
 		};
 		return 0;
 	}
 	// first line
 	sel->first = (c2_rect_t) {
-		.l = frame.l + line->e[start_index].x, .t = frame.t + line->t,
+		.l = frame.l + line->x + line->e[start_index].x, .t = frame.t + line->t,
 		.r = frame.r, .b = frame.t + line->b,
 	};
 	// last line
 	line = &measure->e[end_line];
 	sel->last = (c2_rect_t) {
 		.l = frame.l, .t = frame.t + line->t,
-		.r = frame.l + line->e[end_index].x, .b = frame.t + line->b,
+		.r = frame.l + line->x + line->e[end_index].x, .b = frame.t + line->b,
 	};
 	// body
 	sel->body = (c2_rect_t) {
@@ -97,26 +97,36 @@ void
 _mui_textedit_clamp_text_frame(
 		mui_textedit_control_t *	te)
 {
-	c2_rect_t f = te->control.frame;
-	c2_rect_offset(&f, -f.l, -f.t);
-	if (te->flags & MUI_CONTROL_TEXTBOX_FRAME)
-		c2_rect_inset(&f, te->margin.x, te->margin.y);
+	c2_rect_t viewport = te->control.frame;
+	c2_rect_offset(&viewport, -viewport.l, -viewport.t);
+	if (te->flags & MUI_CONTROL_TEXTBOX_FRAME) {
+		viewport.l += te->frame_margin.l; viewport.t += te->frame_margin.t;
+		viewport.r -= te->frame_margin.r; viewport.b -= te->frame_margin.b;
+	}
 	c2_rect_t old = te->text_content;
-	te->text_content.r = te->text_content.l + te->measure.margin_right;
-	te->text_content.b = te->text_content.t + te->measure.height;
+	
+	int doc_w = te->page_margin.l + te->measure.margin_right + te->page_margin.r;
+	int doc_h = te->page_margin.t + te->measure.height + te->page_margin.b;
+	
+	te->text_content.r = te->text_content.l + doc_w;
+	te->text_content.b = te->text_content.t + doc_h;
+	
+	int view_w = c2_rect_width(&viewport);
+	int view_h = c2_rect_height(&viewport);
+
 	D(printf("  %s %s / %3dx%3d\n", __func__,
 			c2_rect_as_str(&te->text_content),
-			c2_rect_width(&f), c2_rect_height(&f));)
-	if (te->text_content.b < c2_rect_height(&f))
+			view_w, view_h);)
+	if (te->text_content.b < view_h)
 		c2_rect_offset(&te->text_content, 0,
-				c2_rect_height(&f) - te->text_content.b);
-	if (te->text_content.t > f.t)
-		c2_rect_offset(&te->text_content, 0, f.t - te->text_content.t);
-	if (te->text_content.r < c2_rect_width(&f))
+				view_h - te->text_content.b);
+	if (te->text_content.t > 0)
+		c2_rect_offset(&te->text_content, 0, -te->text_content.t);
+	if (te->text_content.r < view_w)
 		c2_rect_offset(&te->text_content,
-				c2_rect_width(&f) - te->text_content.r, 0);
-	if (te->text_content.l > f.l)
-		c2_rect_offset(&te->text_content, f.l - te->text_content.l, 0);
+				view_w - te->text_content.r, 0);
+	if (te->text_content.l > 0)
+		c2_rect_offset(&te->text_content, -te->text_content.l, 0);
 	if (c2_rect_equal(&te->text_content, &old))
 		return;
 	D(printf("   clamped TE from %s to %s\n", c2_rect_as_str(&old),
@@ -131,34 +141,34 @@ void
 _mui_textedit_ensure_carret_visible(
 		mui_textedit_control_t *	te)
 {
-	c2_rect_t f = te->control.frame;
-//	c2_rect_offset(&f, -f.l, -f.t);
-	if (te->flags & MUI_CONTROL_TEXTBOX_FRAME)
-		c2_rect_inset(&f, te->margin.x, te->margin.y);
+	c2_rect_t viewport = te->control.frame;
+//	c2_rect_offset(&viewport, -viewport.l, -viewport.t);
+	if (te->flags & MUI_CONTROL_TEXTBOX_FRAME) {
+		viewport.l += te->frame_margin.l; viewport.t += te->frame_margin.t;
+		viewport.r -= te->frame_margin.r; viewport.b -= te->frame_margin.b;
+	}
 	if (te->sel.start != te->sel.end)
 		return;
-	c2_rect_t old = te->text_content;
 	c2_rect_t r = te->sel.first;
 	D(printf("%s carret %s frame %s\n", __func__,
-			c2_rect_as_str(&r), c2_rect_as_str(&f));)
-	c2_rect_offset(&r, -te->text_content.l, -te->text_content.t);
-	if (r.r < f.l) {
-		D(printf("   moved TE LEFT %d\n", -(f.l - r.r));)
-		c2_rect_offset(&te->text_content, -(f.l - r.l), 0);
-	}
-	if (r.l > f.r) {
-		D(printf("   moved TE RIGHT %d\n", -(r.l - f.r));)
-		c2_rect_offset(&te->text_content, -(r.l - f.r), 0);
-	}
-	if (r.t < f.t)
-		c2_rect_offset(&te->text_content, 0, r.t - f.t);
-	if (r.b > f.b)
-		c2_rect_offset(&te->text_content, 0, r.b - f.b);
-	if (c2_rect_equal(&te->text_content, &old))
+			c2_rect_as_str(&r), c2_rect_as_str(&viewport));)
+	c2_rect_offset(&r, te->text_content.l, te->text_content.t);
+
+	c2_pt_t offset = { .x = 0, .y = 0 };
+	if (r.t < viewport.t)
+		offset.y = viewport.t - r.t;
+	else if (r.b > viewport.b)
+		offset.y = viewport.b - r.b;
+	if (r.l < viewport.l)
+		offset.x = viewport.l - r.l;
+	else if (r.r > viewport.r)
+		offset.x = viewport.r - r.r;
+
+	if (offset.x == 0 && offset.y == 0)
 		return;
-	D(printf("   moved TE from %s to %s\n", c2_rect_as_str(&old),
-			c2_rect_as_str(&te->text_content));)
+	c2_rect_offset(&te->text_content, offset.x, offset.y);
 	_mui_textedit_clamp_text_frame(te);
+	mui_control_inval(&te->control);
 }
 
 /*
@@ -168,50 +178,58 @@ void
 _mui_textedit_refresh_measure(
 		mui_textedit_control_t *	te)
 {
-	c2_rect_t f = te->control.frame;
-	c2_rect_offset(&f, -f.l, -f.t);
-	if (te->flags & MUI_CONTROL_TEXTBOX_FRAME)
-		c2_rect_inset(&f, te->margin.x, te->margin.y);
+	c2_rect_t viewport = te->control.frame;
+	c2_rect_offset(&viewport, -viewport.l, -viewport.t);
+	if (te->flags & MUI_CONTROL_TEXTBOX_FRAME) {
+		viewport.l += te->frame_margin.l; viewport.t += te->frame_margin.t;
+		viewport.r -= te->frame_margin.r; viewport.b -= te->frame_margin.b;
+	}
+	c2_rect_t page = viewport;
+	page.l += te->page_margin.l; page.t += te->page_margin.t;
+	page.r -= te->page_margin.r; page.b -= te->page_margin.b;
+
 	if (!(te->flags & MUI_CONTROL_TEXTEDIT_VERTICAL))
-		f.r = 0x7fff; // make it very large, we don't want wrapping.
+		page.r = 0x7fff; // make it very large, we don't want wrapping.
 
 	mui_glyph_line_array_t new_measure = {};
 
-	mui_font_measure(te->font, f,
+	mui_font_measure(mui_control_get_font(&te->control), page,
 					(const char*)te->text.e, te->text.count-1,
 					&new_measure, te->flags);
 
-	f = te->control.frame;
-	if (te->flags & MUI_CONTROL_TEXTBOX_FRAME)
-		c2_rect_inset(&f, te->margin.x, te->margin.y);
+	// Re-create page in window-content coordinates for invalidation
+	c2_rect_t invalidation_page = te->control.frame;
+	if (te->flags & MUI_CONTROL_TEXTBOX_FRAME) {
+		invalidation_page.l += te->frame_margin.l; invalidation_page.t += te->frame_margin.t;
+		invalidation_page.r -= te->frame_margin.r; invalidation_page.b -= te->frame_margin.b;
+	}
+	invalidation_page.l += te->page_margin.l; invalidation_page.t += te->page_margin.t;
+	invalidation_page.r -= te->page_margin.r; invalidation_page.b -= te->page_margin.b;
+
 	// Refresh the lines that have changed. Perhaps all of them did,
 	// doesn't matter, but it's nice to avoid redrawing the whole text
 	// when someone is typing.
-	for (uint i = 0; i < new_measure.count && i < te->measure.count; i++) {
+	uint max_lines = new_measure.count > te->measure.count ? new_measure.count : te->measure.count;
+	for (uint i = 0; i < max_lines; i++) {
 		if (i >= te->measure.count) {
-			c2_rect_t r = f;
-			r.t += new_measure.e[i].t;
-			r.b = r.t + new_measure.e[i].b;
-			r.r = new_measure.e[i].x + new_measure.e[i].w;
+			c2_rect_t r = invalidation_page;
+			r.t = invalidation_page.t + new_measure.e[i].t;
+			r.b = invalidation_page.t + new_measure.e[i].b;
 			_mui_textedit_inval(te, r);
 		} else if (i >= new_measure.count) {
-			c2_rect_t r = f;
-			r.t += te->measure.e[i].t;
-			r.b = r.t + te->measure.e[i].b;
-			r.r = te->measure.e[i].x + te->measure.e[i].w;
+			c2_rect_t r = invalidation_page;
+			r.t = invalidation_page.t + te->measure.e[i].t;
+			r.b = invalidation_page.t + te->measure.e[i].b;
 			_mui_textedit_inval(te, r);
 		} else {
 			int dirty = 0;
-			// unsure if this could happen, but let's be safe --
-			// technically we should refresh BOTH rectangles (old, new)
 			if (new_measure.e[i].t != te->measure.e[i].t ||
-					new_measure.e[i].b != te->measure.e[i].b) {
-				dirty = 1;
-			} else if (new_measure.e[i].x != te->measure.e[i].x ||
+					new_measure.e[i].b != te->measure.e[i].b ||
+					new_measure.e[i].x != te->measure.e[i].x ||
 					new_measure.e[i].count != te->measure.e[i].count ||
-					new_measure.e[i].w != te->measure.e[i].w)
+					new_measure.e[i].w != te->measure.e[i].w) {
 				dirty = 1;
-			else {
+			} else {
 				for (uint x = 0; x < new_measure.e[i].count; x++) {
 					if (new_measure.e[i].e[x].glyph != te->measure.e[i].e[x].glyph ||
 							new_measure.e[i].e[x].x != te->measure.e[i].e[x].x ||
@@ -222,11 +240,15 @@ _mui_textedit_refresh_measure(
 				}
 			}
 			if (dirty) {
-				c2_rect_t r = f;
-				r.t += new_measure.e[i].t;
-				r.b = r.t + new_measure.e[i].b;
-				r.r = new_measure.e[i].x + new_measure.e[i].w;
-				_mui_textedit_inval(te, r);
+				c2_rect_t rold = invalidation_page;
+				rold.t = invalidation_page.t + te->measure.e[i].t;
+				rold.b = invalidation_page.t + te->measure.e[i].b;
+				_mui_textedit_inval(te, rold);
+
+				c2_rect_t rnew = invalidation_page;
+				rnew.t = invalidation_page.t + new_measure.e[i].t;
+				rnew.b = invalidation_page.t + new_measure.e[i].b;
+				_mui_textedit_inval(te, rnew);
 			}
 		}
 	}

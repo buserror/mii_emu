@@ -28,7 +28,8 @@
 #include "mii_ssc.h"
 #include "mii_mui_gl.h"
 #include "miigl_counter.h"
-#include "mii_sokol_audio.h"
+#include "mii_audio_sokol.h"
+#include "mii_tests_harness.h"
 #define MII_ICON64_DEFINE
 #include "mii_icon64.h"
 
@@ -43,8 +44,7 @@
 #define MII_MUI_GL_POW2 	0
 
 typedef struct mii_x11_t {
-	mii_mui_t			video;
-	pthread_t 			cpu_thread;
+	mii_mui_t			emu;
 
 	Cursor 				cursor;
 	Display *			dpy;
@@ -170,7 +170,7 @@ static int
 mii_x11_init(
 		struct mii_x11_t *ui )
 {
-//	mui_t * mui = &ui->video.mui;
+//	mui_t * mui = &ui->emu.mui;
 
 	if (!setlocale(LC_ALL,"") ||
 			!XSupportsLocale() ||
@@ -370,9 +370,8 @@ mui_read_clipboard(
 			mui_utf8_append(&clip, (uint8_t*)buf, r);
 	} while (r > 0);
 	pclose(f);
-	mui_utf8_free(&mui->clipboard);
-	mui->clipboard = clip;
-	printf("%s %d bytes\n", __func__, mui->clipboard.count);
+	mui_clipboard_set(mui, clip.e, clip.count);
+	mui_utf8_free(&clip);
 }
 
 void
@@ -404,15 +403,15 @@ mii_x11_handle_event(
 
 	/* We don't actually 'grab' as in warp the pointer, we just show/hide it
 	 * dynamically when we enter/leave the video rectangle */
-	if (ui->video.mouse.grab) {
+	if (ui->emu.mouse.grab) {
 		XDefineCursor(ui->dpy, ui->win, ui->cursor);
-		ui->video.mouse.grab = 0;
-	} else if (ui->video.mouse.ungrab) {
+		ui->emu.mouse.grab = 0;
+	} else if (ui->emu.mouse.ungrab) {
 		XUndefineCursor(ui->dpy, ui->win);
-		ui->video.mouse.ungrab = 0;
+		ui->emu.mouse.ungrab = 0;
 	}
-	mui_t * mui = &ui->video.mui;
-	mii_t * mii = &ui->video.mii;
+	mui_t * mui = &ui->emu.mui;
+	mii_t * mii = &ui->emu.mii;
 
 	switch (evt->type) {
 		case FocusIn:
@@ -428,34 +427,34 @@ mii_x11_handle_event(
 			int ret, down = (evt->type == KeyPress);
 			KeySym *code = XGetKeyboardMapping(ui->dpy,
 						(KeyCode)evt->xkey.keycode, 1, &ret);
-			ui->video.key.type = down ? MUI_EVENT_KEYDOWN : MUI_EVENT_KEYUP;
-			ui->video.key.key.up = 0;
+			ui->emu.key.type = down ? MUI_EVENT_KEYDOWN : MUI_EVENT_KEYUP;
+			ui->emu.key.key.up = 0;
 			bool handled = false;
 			bool converted = _mii_x11_convert_keycode(ui, *code,
-											&ui->video.key);
-			bool is_modifier = ui->video.key.key.key >= MUI_KEY_MODIFIERS &&
-						ui->video.key.key.key <= MUI_KEY_MODIFIERS_LAST;
+											&ui->emu.key);
+			bool is_modifier = ui->emu.key.key.key >= MUI_KEY_MODIFIERS &&
+						ui->emu.key.key.key <= MUI_KEY_MODIFIERS_LAST;
 			if (converted) {
 				// convert keycodes into a bitfields of current modifiers
-				if (ui->video.key.key.key >= MUI_KEY_MODIFIERS &&
-						ui->video.key.key.key <= MUI_KEY_MODIFIERS_LAST) {
+				if (ui->emu.key.key.key >= MUI_KEY_MODIFIERS &&
+						ui->emu.key.key.key <= MUI_KEY_MODIFIERS_LAST) {
 					if (down)
 						mui->modifier_keys |= (1 <<
-								(ui->video.key.key.key - MUI_KEY_MODIFIERS));
+								(ui->emu.key.key.key - MUI_KEY_MODIFIERS));
 					else
 						mui->modifier_keys &= ~(1 <<
-								(ui->video.key.key.key - MUI_KEY_MODIFIERS));
+								(ui->emu.key.key.key - MUI_KEY_MODIFIERS));
 				}
-				ui->video.key.modifiers = mui->modifier_keys;
-				switch (ui->video.key.key.key) {
+				ui->emu.key.modifiers = mui->modifier_keys;
+				switch (ui->emu.key.key.key) {
 #if 0
 					case MUI_KEY_RALT:
 					case MUI_KEY_LALT: {
-						int apple = ui->video.key.key.key - MUI_KEY_RALT;
+						int apple = ui->emu.key.key.key - MUI_KEY_RALT;
 #else
 					case MUI_KEY_RSUPER:
 					case MUI_KEY_LSUPER: {
-						int apple = ui->video.key.key.key - MUI_KEY_LSUPER;
+						int apple = ui->emu.key.key.key - MUI_KEY_LSUPER;
 #endif
 						mii_bank_t *bank = &mii->bank[MII_BANK_SW];
 						uint8_t old = mii_bank_peek(bank, 0xc061 + apple);
@@ -466,7 +465,7 @@ mii_x11_handle_event(
 						}
 					}	break;
 				}
-				handled = mui_handle_event(mui, &ui->video.key);
+				handled = mui_handle_event(mui, &ui->emu.key);
 				// if not handled and theres a window visible, assume
 				// it's a dialog and it OUGHT to eat the key
 				if (!handled)
@@ -474,7 +473,7 @@ mii_x11_handle_event(
 			//	printf("%s key handled %d\n", __func__, handled);
 			}
 			if (!handled && down && !is_modifier) {
-				uint16_t mii_key = ui->video.key.key.key;
+				uint16_t mii_key = ui->emu.key.key.key;
                 char buf[32] = "";
                 KeySym keysym = 0;
                 if (XLookupString((XKeyEvent*)evt, buf, 32, &keysym, NULL) != NoSymbol) {
@@ -499,25 +498,27 @@ mii_x11_handle_event(
 						(mui->modifier_keys & MUI_MODIFIER_CTRL)) {
 					printf("Paste\n");
 					mui_read_clipboard(mui);
-					if (mui->clipboard.count) {
-						mui_utf8_add(&mui->clipboard, 0);
+					uint len = 0;
+					const uint8_t * data = mui_clipboard_get(mui, &len);
+					if (len) {
+						uint8_t * copy = malloc(len + 1);
+						memcpy(copy, data, len);
+						copy[len] = 0;
 						// convert newlines
-						for (uint i = 0; i < mui->clipboard.count; i++)
-							if (mui->clipboard.e[i] == '\n')
-								mui->clipboard.e[i] = '\r';
+						for (uint i = 0; i < len; i++)
+							if (copy[i] == '\n')
+								copy[i] = '\r';
 						mii_th_signal_t sig = {
 							.cmd = SIGNAL_PASTE,
-							.ptr = mui->clipboard.e,
+							.ptr = copy,
 						};
-						mui->clipboard.e = NULL;
-						mui->clipboard.count = mui->clipboard.size = 0;
-						mii_th_fifo_write(mii_thread_get_fifo(mii), sig);
+						mii_thread_signal(&ui->emu.threads, MII_THREAD_CPU, sig);
 					}
 				} else if (mii_key == 0x01b &&	/* Toggle full screen too! */
 						(mui->modifier_keys & MUI_MODIFIER_SHIFT) &&
 						(mui->modifier_keys & MUI_MODIFIER_CTRL)) {
 
-					mii_mui_toggle_fullscreen(&ui->video);
+					mii_mui_toggle_fullscreen(&ui->emu);
 				} else
 					mii_keypress(mii, mii_key);
 			}
@@ -527,40 +528,40 @@ mii_x11_handle_event(
 		case ButtonRelease: {
 		//	printf("%s %s button %d grabbed:%d\n", __func__,
 		//			evt->type == ButtonPress ? "Down":"Up  ",
-		//			evt->xbutton.button, ui->video.mouse.grabbed);
+		//			evt->xbutton.button, ui->emu.mouse.grabbed);
 			switch (evt->xbutton.button) {
 				case Button1: {
-					ui->video.mouse.down = evt->type == ButtonPress;
-					ui->video.mouse.pos.x = evt->xbutton.x;
-					ui->video.mouse.pos.y = evt->xbutton.y;
-					if (ui->video.mui_visible) {
+					ui->emu.mouse.down = evt->type == ButtonPress;
+					ui->emu.mouse.pos.x = evt->xbutton.x;
+					ui->emu.mouse.pos.y = evt->xbutton.y;
+					if (ui->emu.mui_visible) {
 						mui_event_t ev = {
-							.type = ui->video.mouse.down ?
+							.type = ui->emu.mouse.down ?
 										MUI_EVENT_BUTTONDOWN :
 										MUI_EVENT_BUTTONUP,
-							.mouse.where = ui->video.mouse.pos,
+							.mouse.where = ui->emu.mouse.pos,
 							.modifiers = mui->modifier_keys, // | MUI_MODIFIER_EVENT_TRACE,
 						};
 						mui_handle_event(mui, &ev);
 					}
-					mii_mui_update_mouse_card(&ui->video);
+					mii_mui_update_mouse_card(&ui->emu);
 				}	break;
 				case Button3: {
 					/* right click force the UI to reappear if it was hidden */
-					if (!ui->video.mui_visible &&
-								ui->video.transition.state == MII_MUI_TRANSITION_NONE) {
-						ui->video.transition.state = MII_MUI_TRANSITION_SHOW_UI;
+					if (!ui->emu.mui_visible &&
+								ui->emu.transition.state == MII_MUI_TRANSITION_NONE) {
+						ui->emu.transition.state = MII_MUI_TRANSITION_SHOW_UI;
 					}
 				}	break;
 				case Button4:
 				case Button5: {
 				//	printf("%s wheel %d %d\n", __func__,
-				//			evt->xbutton.button, ui->video.mui_visible);
-					if (ui->video.mui_visible) {
+				//			evt->xbutton.button, ui->emu.mui_visible);
+					if (ui->emu.mui_visible) {
 						mui_event_t ev = {
 							.type = MUI_EVENT_WHEEL,
 							.modifiers = mui->modifier_keys,// | MUI_MODIFIER_EVENT_TRACE,
-							.wheel.where = ui->video.mouse.pos,
+							.wheel.where = ui->emu.mouse.pos,
 							.wheel.delta = evt->xbutton.button == Button4 ? -1 : 1,
 						};
 						mui_handle_event(mui, &ev);
@@ -569,30 +570,47 @@ mii_x11_handle_event(
 			}
 		}	break;
 		case ConfigureNotify:
-			if (evt->xconfigure.width != ui->video.window_size.x ||
-				evt->xconfigure.height != ui->video.window_size.y) {
+			if (evt->xconfigure.width != ui->emu.window_size.x ||
+				evt->xconfigure.height != ui->emu.window_size.y) {
 				// Window is being resized
 				// Handle the resize event here
-				ui->video.window_size.x = evt->xconfigure.width;
-				ui->video.window_size.y = evt->xconfigure.height;
-				ui->video.video_frame = mii_mui_get_video_position(&ui->video);
-				mui_resize(&ui->video.mui, &ui->video.pixels.mui,
-							ui->video.window_size);
-				ui->video.pixels.mui.texture.size = ui->video.window_size;
-				mui_mui_gl_regenerate_ui_texture(&ui->video);
-				mii_mui_update_mouse_card(&ui->video);
+				ui->emu.window_size.x = evt->xconfigure.width;
+				ui->emu.window_size.y = evt->xconfigure.height;
+				ui->emu.video_frame = mii_mui_get_video_position(&ui->emu);
+				mui_resize(&ui->emu.mui, &ui->emu.pixels.mui,
+							ui->emu.window_size);
+				ui->emu.pixels.mui.texture.size = ui->emu.window_size;
+				mui_mui_gl_regenerate_ui_texture(&ui->emu);
+				mii_mui_update_mouse_card(&ui->emu);
 			}
 			break;
-		case MotionNotify: {
-			ui->video.mouse.pos.x = evt->xmotion.x;
-			ui->video.mouse.pos.y = evt->xmotion.y;
-			mii_mui_update_mouse_card(&ui->video);
-			if (ui->video.mouse.grabbed)
-				break;
-			if (ui->video.mui_visible) {
+		case EnterNotify:
+		case LeaveNotify: {
+			XCrossingEvent *m = (XCrossingEvent*)evt;
+			ui->emu.mouse.pos.x = m->x;
+			ui->emu.mouse.pos.y = m->y;
+			mii_mui_update_mouse_card(&ui->emu);
+			if (ui->emu.mui_visible) {
 				mui_event_t ev = {
-					.type = MUI_EVENT_DRAG,
-					.mouse.where = ui->video.mouse.pos,
+					.type = evt->type == EnterNotify ?
+								MUI_EVENT_MOUSEENTER : MUI_EVENT_MOUSELEAVE,
+					.mouse.where = ui->emu.mouse.pos,
+					.modifiers = mui->modifier_keys,
+				};
+				mui_handle_event(mui, &ev);
+			}
+		}	break;
+		case MotionNotify: {
+			ui->emu.mouse.pos.x = evt->xmotion.x;
+			ui->emu.mouse.pos.y = evt->xmotion.y;
+			mii_mui_update_mouse_card(&ui->emu);
+			if (ui->emu.mouse.grabbed)
+				break;
+			if (ui->emu.mui_visible) {
+				mui_event_t ev = {
+					// Send MOVE or DRAG depending on button state
+					.type = ui->emu.mouse.down ? MUI_EVENT_DRAG : MUI_EVENT_MOUSEMOVE,
+					.mouse.where = ui->emu.mouse.pos,
 					.modifiers = mui->modifier_keys,
 				};
 				mui_handle_event(mui, &ev);
@@ -690,10 +708,28 @@ _mii_ui_load_config(
 		*ioFlags |= MII_INIT_NSC;
 	if (config->titan_accelerator)
 		*ioFlags |= MII_INIT_TITAN;
+	if (config->ramworks) {
+		*ioFlags |= MII_INIT_RAMWORKS;
+		*ioFlags |= (config->ramworks_size & 0xff) << MII_INIT_RAMWORKS_BIT;
+	}
+	if (config->stealth_mockingboard)
+		*ioFlags |= MII_INIT_MOCKINGBOARD;
+
 	mii->audio.muted = config->audio_muted;
-	mii_audio_volume(&mii->speaker.source, config->audio_volume);
-	mii->video.color_mode = config->video_mode;
-	mii_video_set_mode(mii, config->video_mode);
+	mii_audio_sink_volume(&mii->audio, config->audio_volume);
+	// apply audio source volumes
+	mii_audio_source_t * s;
+	SLIST_FOREACH(s, &mii->audio.source, self) {
+		if (strcasecmp(s->name, "Speaker") == 0)
+			mii_audio_source_volume(s, config->speaker_volume);
+		else if (strncasecmp(s->name, "MB ", 3) == 0)
+			mii_audio_source_volume(s, config->mockingboard_volume);
+	}
+	mii->audio.reverb.enabled = config->reverb_enabled;
+	mii->audio.reverb.mix = config->reverb_mix;
+
+	mii->video.color_mode = config->video.mode;
+	mii_video_set_mode(mii, config->video.mode);
 	for (int i = 0; i < 7; i++) {
 		if (config->slot[i].driver == MII_SLOT_DRIVER_NONE)
 			continue;
@@ -717,33 +753,39 @@ uint32_t g_startup_flags = 0;
 
 void
 mii_x11_reload_config(
-	struct mii_x11_t *ui )
+	struct mii_x11_t *ui,
+	bool reboot )
 {
-	mii_t * mii = &ui->video.mii;
-	mii_machine_config_t * config = &ui->video.config;
-	uint32_t flags = MII_INIT_DEFAULT | g_startup_flags;
+	mii_t * mii = &ui->emu.mii;
+	mii_machine_config_t * config = &ui->emu.config;
+	// preserve silent flag, but refresh hardware flags from config
+	uint32_t flags = MII_INIT_DEFAULT | (g_startup_flags & MII_INIT_SILENT);
 
-	if (mii->state != MII_INIT) {
-		printf("%s mii is running, terminating thread\n", __func__);
-		mii->state = MII_TERMINATE;
-		pthread_join(ui->cpu_thread, NULL);
-		printf("%s mii terminated\n", __func__);
+	if (reboot) {
+		if (mii->state != MII_INIT) {
+			printf("%s mii is running, terminating thread\n", __func__);
+			mii_threads_stop(&ui->emu.threads);
+			printf("%s mii terminated\n", __func__);
+		}
+		printf("%s (re)loading config and REBOOTING\n", __func__);
+		mii_init(mii);
 	}
-	mii_mui_menu_slot_menu_update(&ui->video);
-	printf("%s (re)loading config\n", __func__);
-	// if we're silent from the command line, we are *always* silent.
-	mii_init(mii);
 	_mii_ui_load_config(mii, config, &flags);
-	if (g_startup_flags & MII_INIT_SILENT)
-		mii->audio.drv = NULL;
-	else
-		mii_sokol_audio_init(mii);
-	mii_prepare(mii, flags);
-	mii_reset(mii, true);
-	mii_mui_gl_prepare_textures(&ui->video);
+	g_startup_flags = flags;
+	mii_mui_menu_slot_menu_update(&ui->emu);
 
-	/* start the CPU/emulator thread */
-	ui->cpu_thread = mii_threads_start(mii);
+	if (reboot) {
+		if (g_startup_flags & MII_INIT_SILENT)
+			mii->audio.drv = NULL;
+		else
+			mii_audio_sokol_init(mii);
+		mii_prepare(mii, flags);
+		mii_reset(mii, true);
+		mii_mui_gl_prepare_textures(&ui->emu);
+
+		/* start the CPU/emulator thread */
+		mii_threads_start(&ui->emu.threads, mii, &ui->emu.config);
+	}
 }
 
 mii_x11_t g_mii = {};
@@ -760,11 +802,12 @@ main(
 	mkdir(conf_path, 0755);
 
 	mii_x11_t * ui = &g_mii;
-	mii_t * 	mii = &g_mii.video.mii;
-	mui_t * 	mui = &g_mii.video.mui;
+	mii_t * 	mii = &g_mii.emu.mii;
+	mui_t * 	mui = &g_mii.emu.mui;
+	mii_tests_harness_t * harness = mii_tests_harness_init(mii);
 
 	// start with a default config, as some settings might not have been saved
-	ui->video.config = mii_default_config;
+	ui->emu.config = mii_default_config;
 
 	bool no_config_found = false;
 	char pwd[1024];
@@ -773,16 +816,16 @@ main(
 		exit(1);
 	}
 	if (mii_settings_load(
-					&ui->video.cf, pwd, ".mii_emu_config") < 0 &&
+					&ui->emu.cf, pwd, ".mii_emu_config") < 0 &&
 			mii_settings_load(
-					&ui->video.cf, conf_path, "mii_emu_gl") < 0) {
-		asprintf(&ui->video.cf.path, "%s/.local/share/mii/mii_emu_gl",
+					&ui->emu.cf, conf_path, "mii_emu_gl") < 0) {
+		asprintf(&ui->emu.cf.path, "%s/.local/share/mii/mii_emu_gl",
 					getenv("HOME"));
 		printf("%s failed to load settings\n", argv[0]);
-		ui->video.config.load_defaults = true;
+		ui->emu.config.load_defaults = true;
 		no_config_found = true;
 	} else {
-		mii_emu_load(&ui->video.cf, &ui->video.config);
+		mii_emu_load(&ui->emu.cf, &ui->emu.config);
 	}
 	{
 		mii_init(mii);
@@ -792,28 +835,34 @@ main(
 		if (!no_config_found) {
 			// load the config we have in the UI config struct into the
 			// mii config struct
-			_mii_ui_load_config(mii, &ui->video.config, &flags);
+			_mii_ui_load_config(mii, &ui->emu.config, &flags);
 		}
-		int r = mii_argv_parse(mii, argc, argv, &idx, &flags);
-		if (r == 0) {
-			printf("mii: Invalid argument %s, skipped\n", argv[idx]);
-		} else if (r == -1)
-			exit(1);
+		while (idx < argc) {
+			int r = mii_tests_harness_argv_parse(harness, argc, argv, &idx);
+			if (r > 0)
+				continue;
+			r = mii_argv_parse(mii, argc, argv, &idx, &flags);
+			if (r == 0) {
+				printf("mii: Invalid argument %s, skipped\n", argv[idx]);
+				idx++;
+			} else if (r == -1)
+				exit(1);
+		}
 		if (!(flags & MII_INIT_SILENT))
-			mii_sokol_audio_init(mii);
+			mii_audio_sokol_init(mii);
 		else
 			printf("Audio disabled\n");
 		mii_prepare(mii, flags);
 		g_startup_flags = flags;
 	}
 	{
-		mish_prepare(1);
+		mish_prepare(0);
 		mish_set_command_parameter(MISH_FCC('m','i','i',' '), mii);
 		printf("MISH_TELNET_PORT = %s\n", getenv("MISH_TELNET_PORT"));
 	}
 	mii_x11_init(ui);
-	mii_mui_init(&ui->video, C2_PT(WINDOW_WIDTH, WINDOW_HEIGHT));
-	mii_mui_gl_init(&ui->video);
+	mii_mui_init(&ui->emu, C2_PT(WINDOW_WIDTH, WINDOW_HEIGHT));
+	mii_mui_gl_init(&ui->emu);
 
 	asprintf(&mui->pref_directory, "%s/.local/share/mii", getenv("HOME"));
 
@@ -823,21 +872,28 @@ main(
 		perror(__func__);
 		goto cleanup;
 	}
-	mii_thread_set_fps(timerfd, 60);
+	mii_thread_set_fps(&ui->emu.threads, timerfd, 60);
 	/*
 	 * If it is the first run, theres no config files, open the
 	 * slot dialog to let the user configure some stuff himself
 	 */
 	if (no_config_found) {
-		ui->video.config.reboot_on_load = true;
-		mii_config_open_slots_dialog(&ui->video);
+		ui->emu.config.reboot_on_load = true;
+		mii_config_open_slots_dialog(&ui->emu);
 	}
-	/* start the CPU/emulator thread */
-	ui->cpu_thread = mii_threads_start(mii);
+	/* start the CPU/emulator thread (and joystick thread) */
+	mii_threads_start(&ui->emu.threads, mii, &ui->emu.config);
+	{
+		mii_th_signal_t sig = {
+			.cmd = SIGNAL_LOADBIN,
+			.ptr = &ui->emu.config.loadbin,
+		};
+		mii_thread_signal(&ui->emu.threads, MII_THREAD_LOADBIN, sig);
+	}
 
 	if (g_startup_flags & MII_INIT_HIDE_UI)
-		ui->video.transition.state = MII_MUI_TRANSITION_HIDE_UI;
-	while (mii->state != MII_INIT) {
+		ui->emu.transition.state = MII_MUI_TRANSITION_HIDE_UI;
+	while (mii->state != MII_INIT && mii->state != MII_TERMINATE) {
 		/* Input */
 		XEvent evt;
 		while (XPending(ui->dpy)) {
@@ -854,13 +910,14 @@ main(
 				continue;
 			mii_x11_handle_event(ui, &evt);
 		}
-		bool draw = mii_mui_gl_run(&ui->video);
+		mii_tests_harness_run(harness);
+		bool draw = mii_mui_gl_run(&ui->emu);
 		if (draw) {
 		//	miigl_counter_tick(&ui->redrawc, miigl_get_time());
 		//	XGetWindowAttributes(ui->dpy, ui->win, &ui->attr);
-			glViewport(0, 0, ui->video.window_size.x, ui->video.window_size.y);
-			mii_mui_showhide_ui_machine(&ui->video);
-			mii_mui_gl_render(&ui->video);
+			glViewport(0, 0, ui->emu.window_size.x, ui->emu.window_size.y);
+			mii_mui_showhide_ui_machine(&ui->emu);
+			mii_mui_gl_render(&ui->emu);
 			glFlush();
 			glXSwapBuffers(ui->dpy, ui->win);
 		}
@@ -873,20 +930,22 @@ main(
 		/* This delay the switch to full screen until the window was drawn */
 		if (mii->video.frame_count == 30) {
 			if (g_startup_flags & MII_INIT_FULLSCREEN) {
-				mii_mui_toggle_fullscreen(&ui->video);
+				mii_mui_toggle_fullscreen(&ui->emu);
 			}
 		}
 	#if 0
 		miigl_counter_tick(&ui->sleepc, miigl_get_time());
 		if (!(current_frame % 60))
 			printf("VID: %3d Draw:%3d sleep:%3d\n",
-					miigl_counter_get_read_size(&ui->videoc),
+					miigl_counter_get_read_size(&ui->emuc),
 					miigl_counter_get_read_size(&ui->redrawc),
 					miigl_counter_get_read_size(&ui->sleepc));
 	#endif
 	}
 cleanup:
-	mii_emu_save(&ui->video.cf, &ui->video.config);
+	mii_emu_save(&ui->emu.cf, &ui->emu.config);
+	mii_threads_stop(&ui->emu.threads);
+	mii_tests_harness_dispose(harness);
 	// this was already done in the mii_thread
 //    mii_dispose(mii);
 	mii_x11_terminate(ui);

@@ -33,6 +33,8 @@ enum {
 	// called when the window is resized, param is a c2_rect_t with the new rectangle
 	// it CAN be edited by the callback to change the new size, if appopriate
 	MUI_WDEF_RESIZE,	// param is a c2_rect_t with the new rectangle
+	// called when window visibility changes, param is a bool* with the new state
+	MUI_WDEF_SET_VISIBLE,
 };
 typedef bool (*mui_wdef_p)(
 			struct mui_window_t * win,
@@ -49,7 +51,8 @@ enum mui_window_layer_e {
 	MUI_WINDOW_MENUBAR_LAYER 	= MUI_WINDOW_LAYER_TOP - 1,
 	MUI_WINDOW_MENU_LAYER,
 
-	MUI_WINDOW_FLAGS_CLOSEBOX 	= 0x100,
+	MUI_WINDOW_FLAGS_CLOSEBOX 	= (1 << 8),
+	MUI_WINDOW_FLAGS_HIDDEN		= (1 << 9),
 };
 
 enum mui_window_action_e {
@@ -59,7 +62,14 @@ enum mui_window_action_e {
 	// closebox has been clicked. param is a bool* with 'true' (default) if
 	// the window should be closed. 'false' if it shouldn't be close now
 	MUI_WINDOW_ACTION_CLOSEBOX	= FCC('w','c','b','x'),
+	// param is a mui_window_resize_info_t* with current/proposed sizes.
+	MUI_WINDOW_ACTION_RESIZE	= FCC('w','r','s','z'),
 };
+
+typedef struct mui_window_resize_info_t {
+	c2_pt_t		current_size;
+	c2_pt_t		proposed_size;
+} mui_window_resize_info_t;
 
 /*
  * A window is basically 2 rectangles in 'screen' coordinates. The
@@ -112,7 +122,10 @@ typedef struct mui_window_t {
 	c2_rect_t					content;
 	char *						title;
 	mui_action_queue_t			actions;
-	mui_control_group_t			main_group;	// do not use directly
+	// do not use directly, use mui_controls_first/next
+	mui_control_group_t			main_group;
+	// this is the list of contol *groups* in the window
+	// (main_group is the default one)
 	mui_controls_t				controls;
 	mui_refqueue_t				refs;
 	mui_window_ref_t 			lock;
@@ -193,3 +206,23 @@ void
 mui_window_set_id(
 		mui_window_t *	win,
 		uint32_t 		uid);
+// set the window title, makes a copy of the string
+void
+mui_window_set_title(
+		mui_window_t *	win,
+		const char *	title);
+void
+mui_window_set_frame(
+		mui_window_t *	win,
+		c2_rect_t 		frame);
+
+void
+mui_window_show(
+		mui_window_t *	win);
+void
+mui_window_hide(
+		mui_window_t *	win);
+void
+mui_window_set_visible(
+		mui_window_t *	win,
+		bool			visible);

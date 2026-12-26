@@ -10,6 +10,7 @@
 #include <stdlib.h>
 
 #include "mui.h"
+#include "mui_priv.h"
 #include "cg.h"
 
 enum {
@@ -53,7 +54,7 @@ mui_button_draw(
 		cg_stroke(cg);
 		c2_rect_inset(&f, BUTTON_INSET, BUTTON_INSET);
 	}
-	mui_font_t * main = mui_font_find(win->ui, "main");
+	mui_font_t * main = mui_control_get_font(c);
 	stb_ttc_measure m = {};
 	mui_font_text_measure(main, c->title, &m);
 
@@ -61,7 +62,7 @@ mui_button_draw(
 	mui_button_control_t * but = (mui_button_control_t *)c;
 	mui_font_t * icons = NULL;
 	if (but->icon[0]) {
-		icons = mui_font_find(win->ui, "icon_small");
+		icons = mui_font_find(win->ui, "icon_small", 0);
 		stb_ttc_measure m2 = {};
 		mui_font_text_measure(icons, but->icon, &m2);
 		title_width += m2.x1 - m2.x0 + 8;
@@ -108,7 +109,7 @@ mui_check_rad_draw(
 		mui_control_t * c,
 		mui_drawable_t *dr )
 {
-	mui_font_t * main = mui_font_find(win->ui, "main");
+	mui_font_t * main = mui_font_find(win->ui, "main", 0);
 	c2_rect_t f = c->frame;
 	c2_rect_offset(&f, win->content.l, win->content.t);
 
@@ -244,6 +245,25 @@ mui_cdef_button(
 		void * 					param)
 {
 	switch (what) {
+		case MUI_CDEF_GET_DESC: {
+			mui_cdef_default(c, what, param);
+			mui_cdef_desc_t *desc = param;
+			strcpy(desc->compatible, "mui,button");
+			if (c->style == MUI_BUTTON_STYLE_DEFAULT) {
+				c2_rect_inset(&desc->bounds, BUTTON_INSET, BUTTON_INSET);
+			}
+			return true;
+		}
+		case MUI_CDEF_SERIALIZE: {
+			mui_cdef_default(c, what, param);
+			mui_cdef_serialize_t *s = param;
+			if (c->style == MUI_BUTTON_STYLE_DEFAULT) {
+				fdt_setprop(s->fdt, s->node_offset, "default", NULL, 0);
+			} else if (c->style != MUI_BUTTON_STYLE_NORMAL) {
+				fdt_setprop_u32(s->fdt, s->node_offset, "style", c->style);
+			}
+			return true;
+		}
 		case MUI_CDEF_INIT:
 			break;
 		case MUI_CDEF_DISPOSE:

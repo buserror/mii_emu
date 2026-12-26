@@ -37,4 +37,12 @@ void
 mui_scrollbar_set_page(
 		mui_control_t * c,
 		uint32_t 		page);
+void
+mui_scrollbar_set_visible(
+		mui_control_t * c,
+		uint32_t 		visible);
+void
+mui_scrollbar_set_line_step(
+		mui_control_t * c,
+		uint32_t 		step);
 

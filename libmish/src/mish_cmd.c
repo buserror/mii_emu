@@ -8,8 +8,6 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include "mish_priv_cmd.h"
 #include "mish_priv.h"
 #include "mish.h"
 
@@ -281,9 +279,10 @@ mish_cmd_poll()
 }
 
 static const char *_help[] = {
-	"A few of the typical EMACS keys work for editing commands.",
-	"like, ^A-^E, ^W, ^K - ^P,^N to navigate history and ^L to",
-	"redraw.",
+	"A few of the typical EMACS keys work for editing commands,",
+	"like ^A-^E, ^B-^F, ^W, ^K, ^D. The arrow keys work too:",
+	"UP/DOWN navigate the history (like ^P/^N), LEFT/RIGHT move",
+	"the cursor (like ^B/^F), DEL/^D delete a char, ^L redraws.",
 	"BEG/PGUP/DOWN/END to change the view of the backlog buffer.",
 	0,
 };
@@ -296,10 +295,10 @@ _mish_cmd_help(
 	mish_cmd_p cmd;
 
 	if (argc < 2) {
-		printf(MISH_COLOR_GREEN "mish: Key binding\n");
+		printf(MISH_COLOR_GREEN "mish: Key binding" MISH_COLOR_RESET "\n");
 		for (int i = 0; _help[i]; i++)
 			printf("  %s\n", _help[i]);
-		printf(MISH_COLOR_GREEN "List of commands\n");
+		printf(MISH_COLOR_GREEN "List of commands" MISH_COLOR_RESET "\n");
 
 		TAILQ_FOREACH(cmd, &_cmd_list, self) {
 			printf("  ");
@@ -307,7 +306,6 @@ _mish_cmd_help(
 				printf("%s%s", i > 0 ? "," : "", cmd->names[i]);
 			printf(" - %s\n", cmd->help[0]);
 		}
-		printf(MISH_COLOR_RESET);
 	} else {
 		for (int i = 1; i < argc; i++) {
 			mish_cmd_p cmd = mish_cmd_lookup(argv[i]);
@@ -321,10 +319,9 @@ _mish_cmd_help(
 			printf(MISH_COLOR_GREEN);
 			for (int i = 0; cmd->names && cmd->names[i]; i++)
 				printf("%s%s", i > 0 ? "," : "", cmd->names[i]);
-			printf("\n");
+			printf(MISH_COLOR_RESET "\n");
 			for (int i = 0; cmd->help && cmd->help[i]; i++)
 				printf(" %s\n", cmd->help[i]);
-			printf(MISH_COLOR_RESET);
 		}
 	}
 }

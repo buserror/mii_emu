@@ -19,6 +19,8 @@ enum mii_th_state_e {
 	SIGNAL_RUN,
 	SIGNAL_PASTE,
 	SIGNAL_LOADBIN,
+	SIGNAL_JOYSTICK_UPDATE,
+	SIGNAL_THREAD_TERMINATE,
 };
 
 typedef struct mii_th_signal_t {
@@ -32,26 +34,49 @@ typedef struct mii_th_signal_t {
 DECLARE_FIFO(mii_th_signal_t, mii_th_fifo, 16);
 DEFINE_FIFO(mii_th_signal_t, mii_th_fifo);
 
-DECLARE_FIFO(char*, mii_th_msg_fifo, 16);
-DEFINE_FIFO(char*, mii_th_msg_fifo);
-
 typedef struct  mii_thread_t {
 	pthread_t			thread;
 	uint8_t		 		state;
 	struct mii_t *		mii;
+	void *				conf;
 
-	mii_th_msg_fifo_t 	msg;
+	mii_th_fifo_t 		msg;
+	int 				msg_fd[2];
 } mii_thread_t;
 
 struct mii_t;
 
-pthread_t
+enum mii_thread_e {
+	MII_THREAD_CPU = 0,
+	MII_THREAD_JOYSTICK,
+	MII_THREAD_LOADBIN,
+	MII_THREAD_COUNT,
+	MII_THREAD_ALL = 0xff,
+};
+
+typedef struct mii_threads_t {
+	mii_thread_t 		thread[MII_THREAD_COUNT];
+} mii_threads_t;
+
+int
 mii_threads_start(
-		struct mii_t *mii);
-struct mii_th_fifo_t*
-mii_thread_get_fifo(
-		struct mii_t *mii);
+		mii_threads_t *threads,
+		struct mii_t *mii,
+		void *conf);
+void
+mii_threads_stop(
+		mii_threads_t *threads);
+void
+mii_thread_signal(
+		mii_threads_t *threads,
+		enum mii_thread_e thread,
+		mii_th_signal_t sig);
 int
 mii_thread_set_fps(
+		mii_threads_t *threads,
 		int timerfd,
 		float fps);
+
+void *
+mii_thread_loadbin(
+		void * arg);

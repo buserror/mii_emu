@@ -54,10 +54,10 @@ typedef struct mui_textedit_control_t {
 	uint				trace : 1;	// debug trace
 	uint32_t			flags;		// display flags
 	mui_sel_t			sel;
-	mui_font_t *		font;
 	mui_utf8_t 			text;
 	mui_glyph_line_array_t  measure;
-	c2_pt_t				margin;
+	c2_rect_t			frame_margin;
+	c2_rect_t			page_margin;
 	c2_rect_t 			text_content;
 	struct {
 		uint 				start, end;
@@ -90,6 +90,12 @@ uint
 _mui_glyph_to_byte_offset(
 		mui_glyph_line_array_t * 	measure,
 		uint 						glyph_pos);
+
+uint
+_mui_byte_offset_to_glyph(
+		mui_glyph_line_array_t * 	measure,
+		uint 						byte_offset);
+
 /* Return the glyph position in the text for line number and index in line */
 uint
 _mui_line_index_to_glyph(
@@ -132,7 +138,7 @@ _mui_textedit_refresh_measure(
 		mui_textedit_control_t *	te);
 /*
  * Rectangles passed here are in TEXT coordinates.
- * which means they are already offset by margin.x, margin.y
+ * which means they are already offset by margin.l, margin.t
  * and the text_content.tl.x, text_content.tl.y
  */
 void

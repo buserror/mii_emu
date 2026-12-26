@@ -268,6 +268,11 @@ _mii_disk2_access(
 				//	if (!(byte &0x80))
 				//		printf("WRITE PC:%04x %4.4x: %2.2x\n",
 				//				mii->cpu.PC, addr, byte);
+					// if we are entering write mode, load the data register immediately
+					// this avoids a one-bit delay at the start of the write
+					if (!(c->lss_mode & (1 << Q7_WRITE_BIT))) {
+						c->data_register = byte;
+					}
 					c->write_register = byte;
 					if (c->vcd) {
 						mii_raise_signal(c->sig + SIG_WR, byte);
@@ -622,6 +627,10 @@ _mii_disk2_lss_tick(
 				if (f->tracks[track_id].virgin) {
 					f->tracks[track_id].virgin = 0;
 					f->bit_position = 0;
+					byte_index = 0;
+					bit_index = 7;
+					c->lss_state = 0;
+					c->clock = 0;
 				//	if (track_id == 0)
 				//		_mii_disk2_vcd_debug(c, 1);
 				}

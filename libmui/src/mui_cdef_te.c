@@ -42,7 +42,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "libfdt.h"
 #include "mui.h"
+#include "mui_priv.h"
 #include "cg.h"
 #include "mui_cdef_te_priv.h"
 
@@ -69,7 +71,7 @@ mui_cdef_textedit(
 
 /*
  * Rectangles passed here are in TEXT coordinates.
- * which means they are already offset by margin.x, margin.y
+ * which means they are already offset by page_margin and frame_margin
  * and the text_content.tl.x, text_content.tl.y
  */
 void
@@ -78,8 +80,16 @@ _mui_textedit_inval(
 		c2_rect_t 					r)
 {
 	c2_rect_offset(&r, te->text_content.tl.x, te->text_content.tl.y);
-	if (!c2_rect_isempty(&r))
+	
+	c2_rect_t viewport = te->control.frame;
+	if (te->flags & MUI_CONTROL_TEXTBOX_FRAME) {
+		viewport.l += te->frame_margin.l; viewport.t += te->frame_margin.t;
+		viewport.r -= te->frame_margin.r; viewport.b -= te->frame_margin.b;
+	}
+
+	if (c2_rect_clip_rect(&viewport, &r, &r)) {
 		mui_window_inval(te->control.win, &r);
+	}
 }
 
 /* this is the timer used to make the carret blink *for all windows* */
@@ -134,8 +144,10 @@ _mui_glyph_to_line_index(
 		return -1;
 	for (uint i = 0; i < measure->count; i++) {
 		mui_glyph_array_t * line = &measure->e[i];
+		// line->count is the number of real glyphs.
+		// The line also has a sentinel, so there are line->count + 1 visual positions.
 		if (glyph_pos > line->count) {
-			glyph_pos -= line->count;
+			glyph_pos -= line->count + 1;
 			continue;
 		}
 		*out_line = i;
@@ -144,7 +156,7 @@ _mui_glyph_to_line_index(
 	}
 	// return last glyph last line
 	*out_line = measure->count - 1;
-	*out_line_index = measure->e[*out_line].count - 1;
+	*out_line_index = measure->e[*out_line].count;
 	return measure->count - 1;
 }
 
@@ -163,34 +175,45 @@ _mui_point_to_line_index(
 		return -1;
 	*out_line = 0;
 	*out_line_index = 0;
+
+	// Convert 'where' to text-content coordinates
+	c2_rect_t page = frame;
+	if (te->flags & MUI_CONTROL_TEXTBOX_FRAME) {
+		page.l += te->frame_margin.l; page.t += te->frame_margin.t;
+		page.r -= te->frame_margin.r; page.b -= te->frame_margin.b;
+	}
+	page.l += te->page_margin.l; page.t += te->page_margin.t;
+	page.r -= te->page_margin.r; page.b -= te->page_margin.b;
+
+	c2_pt_t local_where = where;
+	local_where.x -= page.l + te->text_content.l;
+	local_where.y -= page.t + te->text_content.t;
+
 	for (uint i = 0; i < measure->count; i++) {
 		mui_glyph_array_t * line = &measure->e[i];
-		c2_rect_t line_r = {
-			.l = frame.l + te->text_content.l,
-			.t = frame.t + line->t + te->text_content.t,
-			.r = frame.r + te->text_content.l,
-			.b = frame.t + line->b + te->text_content.t,
-		};
-		if (!((where.y >= line_r.t) && (where.y < line_r.b)))
+		// line->t and line->b are in text-content coordinates
+		if (!((local_where.y >= line->t) && (local_where.y < line->b)))
 			continue;
+
 		*out_line = i;
-		*out_line_index = line->count;
-	//	printf("  last x: %d where.x: %d\n",
-	//			frame.l + (int)line->e[line->count-1].x, where.x);
-		if (where.x > (line_r.l + (int)line->e[line->count].x)) {
-			*out_line_index = line->count;
-			return 0;
-		} else if (where.x < (line_r.l + (int)line->e[0].x)) {
-			*out_line_index = 0;
-			return 0;
-		}
+		float line_start_x = line->x;
+
+		// Find the insertion point on this line
 		for (uint j = 0; j < line->count; j++) {
-			if (where.x < (line_r.l + (int)line->e[j].x))
+			float glyph_start_x = line_start_x + line->e[j].x;
+			// The sentinel at line->e[line->count] has the end position
+			float next_glyph_start_x = line_start_x + line->e[j+1].x;
+			if (local_where.x < (glyph_start_x + next_glyph_start_x) / 2.0f) {
+				*out_line_index = j;
 				return 0;
-			*out_line_index = j;
+			}
 		}
-	//	printf("point_to_line_index: line %d:%d / %d\n",
-	//		*out_line, *out_line_index, line->count);
+		*out_line_index = line->count;
+		// If it's a hard break, we want to stay on this line, BUT
+		// if it's the very last line of the text, we want to be able
+		// to click at the very end (the sentinel)
+		if (line->line_break && i < measure->count - 1 && *out_line_index > 0)
+			(*out_line_index)--;
 		return 0;
 	}
 	return -1;
@@ -204,8 +227,19 @@ _mui_line_index_to_glyph(
 		uint 						index)
 {
 	uint pos = 0;
+	if (line >= measure->count)
+		line = measure->count ? measure->count - 1 : 0;
 	for (uint i = 0; i < line; i++)
-		pos += measure->e[i].count;
+		pos += measure->e[i].count + 1; // +1 for the sentinel
+
+	uint max_idx = measure->count > 0 ? measure->e[line].count : 0;
+	// same logic as above, only intermediate hard breaks skip the sentinel
+	if (measure->count > 0 && line < measure->count - 1 &&
+				measure->e[line].line_break && max_idx > 0)
+		max_idx--;
+
+	if (index > max_idx)
+		index = max_idx;
 	pos += index;
 	return pos;
 }
@@ -224,9 +258,10 @@ _mui_line_index_to_glyph_word(
 	uint start = index;
 	uint end = index;
 	mui_glyph_array_t * l = &measure->e[line];
-	while (start > 0 && l->e[start-1].glyph > 32)
+
+	while (start > 0 && (isalnum(l->e[start-1].glyph) || l->e[start-1].glyph == '.'))
 		start--;
-	while (end < l->count && l->e[end].glyph > 32)
+	while (end < l->count && (isalnum(l->e[end].glyph) || l->e[end].glyph == '.'))
 		end++;
 	*word_start = _mui_line_index_to_glyph(measure, line, start);
 	*word_end = _mui_line_index_to_glyph(measure, line, end);
@@ -242,7 +277,7 @@ _mui_glyph_to_byte_offset(
 	for (uint i = 0; i < measure->count; i++) {
 		mui_glyph_array_t * line = &measure->e[i];
 		if (glyph_pos > pos + line->count) {
-			pos += line->count;
+			pos += line->count + 1;
 			continue;
 		}
 		uint idx = glyph_pos - pos;
@@ -254,6 +289,31 @@ _mui_glyph_to_byte_offset(
 	return 0;
 }
 
+uint
+_mui_byte_offset_to_glyph(
+		mui_glyph_line_array_t * 	measure,
+		uint 						byte_offset)
+{
+	uint glyph_pos = 0;
+	uint best_match = 0;
+	bool found = false;
+	for (uint i = 0; i < measure->count; i++) {
+		mui_glyph_array_t * line = &measure->e[i];
+		for (uint j = 0; j <= line->count; j++) {
+			if (line->e[j].pos == byte_offset) {
+				best_match = glyph_pos + j;
+				found = true;
+			}
+			if (line->e[j].pos > byte_offset) {
+				if (found) return best_match;
+				return glyph_pos + j > 0 ? glyph_pos + j - 1 : 0;
+			}
+		}
+		glyph_pos += line->count + 1;
+	}
+	return found ? best_match : (glyph_pos ? glyph_pos - 1 : 0);
+}
+
 void
 _mui_textedit_sel_delete(
 		mui_textedit_control_t *	te,
@@ -262,15 +322,15 @@ _mui_textedit_sel_delete(
 {
 	if (te->sel.start == te->sel.end)
 		return;
-	mui_utf8_delete(&te->text,
-			_mui_glyph_to_byte_offset(&te->measure, te->sel.start),
-			_mui_glyph_to_byte_offset(&te->measure, te->sel.end) -
-				_mui_glyph_to_byte_offset(&te->measure, te->sel.start));
+	uint32_t del_start = _mui_glyph_to_byte_offset(&te->measure, te->sel.start);
+	uint32_t del_end = _mui_glyph_to_byte_offset(&te->measure, te->sel.end);
+	mui_utf8_delete(&te->text, del_start, del_end - del_start);
 	if (re_measure)
 		_mui_textedit_refresh_measure(te);
-	if (reset_sel)
-		_mui_textedit_select_signed(te,
-				te->sel.start, te->sel.start);
+	if (reset_sel) {
+		uint new_glyph_pos = _mui_byte_offset_to_glyph(&te->measure, del_start);
+		_mui_textedit_select_signed(te, new_glyph_pos, new_glyph_pos);
+	}
 }
 
 /* this one allows passing -1 etc, which is handy of cursor movement */
@@ -280,29 +340,39 @@ _mui_textedit_select_signed(
 		int 						glyph_start,
 		int 						glyph_end)
 {
+	uint total_glyphs = 0;
+	for (uint i = 0; i < te->measure.count; i++)
+		total_glyphs += te->measure.e[i].count + 1;
+	if (total_glyphs > 0)
+		total_glyphs--; // max valid index is the very last sentinel
+
 	if (glyph_start < 0)
 		glyph_start = 0;
 	if (glyph_end < 0)
 		glyph_end = 0;
-	if (glyph_end > (int)te->text.count)
-		glyph_end = te->text.count+1;
-	if (glyph_start > (int)te->text.count)
-		glyph_start = te->text.count;
+	if (glyph_end > (int)total_glyphs)
+		glyph_end = total_glyphs;
+	if (glyph_start > (int)total_glyphs)
+		glyph_start = total_glyphs;
 	if (glyph_start > glyph_end) {
 		uint t = glyph_start;
 		glyph_start = glyph_end;
 		glyph_end = t;
 	}
 
-	printf("%s %d:%d\n", __func__, glyph_start, glyph_end);
-	c2_rect_t f = te->control.frame;
-	if (te->flags & MUI_CONTROL_TEXTBOX_FRAME)
-		c2_rect_inset(&f, te->margin.x, te->margin.y);
+	//printf("%s %d:%d\n", __func__, glyph_start, glyph_end);
+	c2_rect_t page = te->control.frame;
+	if (te->flags & MUI_CONTROL_TEXTBOX_FRAME) {
+		page.l += te->frame_margin.l; page.t += te->frame_margin.t;
+		page.r -= te->frame_margin.r; page.b -= te->frame_margin.b;
+	}
+	page.l += te->page_margin.l; page.t += te->page_margin.t;
+	page.r -= te->page_margin.r; page.b -= te->page_margin.b;
 
 	mui_glyph_line_array_t * 	measure = &te->measure;
 	_mui_textedit_refresh_sel(te, NULL);
 	mui_sel_t newone = { .start = glyph_start, .end = glyph_end };
-	_mui_make_sel_rects(measure, te->font, &newone, f);
+	_mui_make_sel_rects(measure, mui_control_get_font(&te->control), &newone, page);
 	te->sel = newone;
 	_mui_textedit_ensure_carret_visible(te);
 	_mui_textedit_refresh_sel(te, NULL);
@@ -336,12 +406,18 @@ mui_textedit_draw(
 		cg_stroke(cg);
 	}
 //	cg = mui_drawable_get_cg(dr);	// this updates the cg clip too
-	if (te->text.count <= 1)
-		goto done;
-	if (te->flags & MUI_CONTROL_TEXTBOX_FRAME)
-		c2_rect_inset(&f, te->margin.x, te->margin.y);
-	mui_drawable_clip_push(dr, &f);
+	c2_rect_t viewport = f;
+	if (te->flags & MUI_CONTROL_TEXTBOX_FRAME) {
+		viewport.l += te->frame_margin.l; viewport.t += te->frame_margin.t;
+		viewport.r -= te->frame_margin.r; viewport.b -= te->frame_margin.b;
+	}
+	mui_drawable_clip_push(dr, &viewport);
 	cg = mui_drawable_get_cg(dr);	// this updates the cg clip too
+	
+	c2_rect_t page = viewport;
+	page.l += te->page_margin.l; page.t += te->page_margin.t;
+	page.r -= te->page_margin.r; page.b -= te->page_margin.b;
+	
 	bool is_active = c == c->win->control_focus.control;
 	if (te->sel.start == te->sel.end) {
 		if (te->sel.carret && is_active) {
@@ -398,20 +474,21 @@ mui_textedit_draw(
 			cg_stroke(cg);
 		}
 	}
-	c2_rect_t tf = f;
+	c2_rect_t tf = page;
 	c2_rect_offset(&tf, te->text_content.tl.x, te->text_content.tl.y);
-	mui_font_measure_draw(te->font, dr, tf,
+	mui_font_measure_draw(mui_control_get_font(&te->control), dr, tf,
 			&te->measure, mui_control_color[c->state].text, te->flags);
 	mui_drawable_clip_pop(dr);
 	cg = mui_drawable_get_cg(dr);	// this updates the cg clip too
 	if (te->flags & MUI_CONTROL_TEXTBOX_FRAME) {
-		if (c2_rect_width(&f) < c2_rect_width(&te->text_content)) {
+		cg_set_line_width(cg, 1); // Reset line width to prevent thick strokes from bleeding
+		if (c2_rect_width(&viewport) < c2_rect_width(&te->text_content)) {
 			// draw a line-like mini scroll bar to show scroll position
-			int fsize = c2_rect_width(&f);
+			int fsize = c2_rect_width(&viewport);
 			int tsize = c2_rect_width(&te->text_content);
 			float ratio = fsize / (float)tsize;
 			float dsize = fsize * ratio;
-			c2_rect_t r = C2_RECT_WH(f.l, f.b + 1, dsize, 1);
+			c2_rect_t r = C2_RECT_WH(viewport.l, viewport.b + (te->frame_margin.b > 1 ? te->frame_margin.b / 2 - 1 : 0), dsize, 1);
 			float pos = -te->text_content.tl.x / (float)(tsize - fsize);
 			c2_rect_offset(&r, (fsize - dsize) * pos, 0);
 			cg_set_source_color(cg,
@@ -421,12 +498,12 @@ mui_textedit_draw(
 			cg_stroke(cg);
 		}
 		// same for vertical
-		if (c2_rect_height(&f) < c2_rect_height(&te->text_content)) {
-			int fsize = c2_rect_height(&f);
+		if (c2_rect_height(&viewport) < c2_rect_height(&te->text_content)) {
+			int fsize = c2_rect_height(&viewport);
 			int tsize = c2_rect_height(&te->text_content);
 			float ratio = fsize / (float)tsize;
 			float dsize = fsize * ratio;
-			c2_rect_t r = C2_RECT_WH(f.r +1, f.t, 1, dsize);
+			c2_rect_t r = C2_RECT_WH(viewport.r + (te->frame_margin.r > 1 ? te->frame_margin.r / 2 - 1 : 0), viewport.t, 1, dsize);
 			float pos = -te->text_content.tl.y / (float)(tsize - fsize);
 			c2_rect_offset(&r, 0, (fsize - dsize) * pos);
 			cg_set_source_color(cg,
@@ -436,7 +513,6 @@ mui_textedit_draw(
 			cg_stroke(cg);
 		}
 	}
-done:
 	mui_drawable_clip_pop(dr);
 }
 
@@ -465,7 +541,7 @@ _mui_textedit_mouse(
 			if (!mui_control_has_focus(c))
 				mui_control_set_focus(c);
 
-			if (_mui_point_to_line_index(te, te->font, f,
+			if (_mui_point_to_line_index(te, mui_control_get_font(&te->control), f,
 					ev->mouse.where, &line, &index) == 0) {
 				uint pos = _mui_line_index_to_glyph(
 											&te->measure, line, index);
@@ -498,7 +574,7 @@ _mui_textedit_mouse(
 		}	break;
 		case MUI_EVENT_BUTTONUP: {
 			res = true;
-			if (_mui_point_to_line_index(te, te->font, f,
+			if (_mui_point_to_line_index(te, mui_control_get_font(&te->control), f,
 					ev->mouse.where, &line, &index) == 0) {
 				D(printf("UP line %d index %d\n", line, index);)
 			}
@@ -534,7 +610,7 @@ _mui_textedit_mouse(
 					}
 				}
 			}
-			if (_mui_point_to_line_index(te, te->font, f,
+			if (_mui_point_to_line_index(te, mui_control_get_font(&te->control), f,
 					ev->mouse.where, &line, &index) == 0) {
 			//	printf("    line %d index %d\n", line, index);
 				uint pos = _mui_line_index_to_glyph(
@@ -543,8 +619,6 @@ _mui_textedit_mouse(
 					uint32_t start,end;
 					_mui_line_index_to_glyph_word(&te->measure, line, index,
 							&start, &end);
-					_mui_line_index_to_glyph_word(&te->measure,
-							line, index, &start, &end);
 					if (pos < te->click.start)
 						_mui_textedit_select_signed(te, start, te->click.end);
 					else
@@ -585,6 +659,23 @@ mui_cdef_textedit(
 		return false;
 	mui_textedit_control_t *te = (mui_textedit_control_t *)c;
 	switch (what) {
+		case MUI_CDEF_GET_DESC: {
+			mui_cdef_default(c, what, param);
+			mui_cdef_desc_t *desc = param;
+			strcpy(desc->compatible, "mui,textedit");
+			return true;
+		}
+		case MUI_CDEF_SERIALIZE: {
+			mui_cdef_default(c, what, param);
+			mui_cdef_serialize_t *s = param;
+			if (te->flags) {
+				fdt_setprop_u32(s->fdt, s->node_offset, "flags", te->flags);
+			}
+			if (te->text.count > 1) {
+				fdt_setprop_string(s->fdt, s->node_offset, "label", (char*)te->text.e);
+			}
+			return true;
+		}
 		case MUI_CDEF_INIT: {
 			/* If we are the first text-edit created, register the timer */
 			if (c->win->ui->carret_timer == MUI_TIMER_NONE)
@@ -651,7 +742,9 @@ mui_textedit_control_new(
 				win, MUI_CONTROL_TEXTEDIT, mui_cdef_textedit,
 				frame,  NULL, 0, sizeof(mui_textedit_control_t));
 	te->flags = flags;
-	te->margin = (c2_pt_t){ .x = 4, .y = 2 };
+	te->frame_margin = (c2_rect_t){ .l = 2, .t = 2, .r = 2, .b = 2 };
+	te->page_margin = (c2_rect_t){ .l = 4, .t = 2, .r = 4, .b = 2 };
+	mui_textedit_set_text(&te->control, "");
 	return &te->control;
 }
 
@@ -699,9 +792,17 @@ mui_textedit_set_text(
 	 * Note, the text.count *counts the terminating zero*
 	 */
 	te->text.count = tl + 1;
-	if (!te->font)
-		te->font = mui_font_find(c->win->ui, "main");
 	_mui_textedit_refresh_measure(te);
+	if (te->text.count > 1) { // not empty
+		uint total_glyphs = 0;
+		for (uint i = 0; i < te->measure.count; i++)
+			total_glyphs += te->measure.e[i].count + 1;
+		if (total_glyphs > 0)
+			total_glyphs--; // Put cursor at the very last sentinel
+		_mui_textedit_select_signed(te, 0, total_glyphs);
+	} else {
+		_mui_textedit_select_signed(te, 0, 0);
+	}
 }
 
 uint

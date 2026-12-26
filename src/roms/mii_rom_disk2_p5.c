@@ -22,7 +22,7 @@ static const uint8_t mii_rom_disk2_p5[] = {
 };
 static mii_rom_t disk2_p5_rom = {
 	.name = "disk2_p5",
-	.class = "disk2_p5",
+	.cls = "disk2_p5",
 	.description = "Disk II Card ROM",
 	.rom = mii_rom_disk2_p5,
 	.len = 256,

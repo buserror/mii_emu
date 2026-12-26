@@ -18,6 +18,7 @@
 enum mui_alert_flag_e {
 	MUI_ALERT_FLAG_OK 		= (1 << 0),
 	MUI_ALERT_FLAG_CANCEL 	= (1 << 1),
+	MUI_ALERT_FLAG_OTHER_BUTTON = (1 << 2),
 
 	MUI_ALERT_ICON_INFO 	= (1 << 8),
 
@@ -28,6 +29,7 @@ enum mui_alert_flag_e {
 enum {
 	MUI_ALERT_BUTTON_OK		= FCC('o','k',' ',' '),
 	MUI_ALERT_BUTTON_CANCEL = FCC('c','a','n','c'),
+	MUI_ALERT_BUTTON_OTHER = FCC('o','t','h','r'),
 };
 
 mui_window_t *

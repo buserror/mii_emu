@@ -237,7 +237,8 @@ _mii_mouse_access(
 				byte &= 0xf;
 				mii_bank_poke(main, MOUSE_MODE + c->slot_offset, byte);
 				mii->mouse.enabled = byte & MOUSE_MODE_ON;
-				printf("%s: mode %02x: %s Move:%d Button:%d VBL:%d\n", __func__,
+				if (0)
+					printf("%s: mode %02x: %s Move:%d Button:%d VBL:%d\n", __func__,
 						byte, mii->mouse.enabled ? "ON " : "OFF",
 						byte & MOUSE_MODE_MOVE_IRQ ? 1 : 0,
 						byte & MOUSE_MODE_BUT_IRQ ? 1 : 0,
@@ -245,7 +246,7 @@ _mii_mouse_access(
 				c->mode = byte;
 			}
 		}	break;
-		case 3: {// service mouse
+		case 3: {	// service mouse
 			// call the timer now, and reset it
 		//	mii_timer_set(mii, c->timer_id, 1000000 / 60);
 		//	_mii_mouse_vbl_handler(mii, c);
@@ -257,7 +258,7 @@ _mii_mouse_access(
 			c->status = status;
 			mii_irq_clear(mii, c->irq_num);
 		}	break;
-		case 4: {// read mouse
+		case 4: {	// read mouse
 			if (!mii->mouse.enabled)
 				break;
 			mii_bank_poke(main, MOUSE_X_HI + c->slot_offset, mii->mouse.x >> 8);
@@ -278,10 +279,26 @@ _mii_mouse_access(
 			c->last.x = mii->mouse.x;
 			c->last.y = mii->mouse.y;
 			c->last.button = mii->mouse.button;
+		//	printf("read mouse %d,%d\n", mii->mouse.x, mii->mouse.y);
 		}	break;
 		case 5: // clear mouse
 			break;
-		case 7: // set mouse
+		case 6: {	// pos mouse
+			int16_t x = mii_bank_peek(main, MOUSE_X_LO + c->slot_offset) |
+						(mii_bank_peek(main, MOUSE_X_HI + c->slot_offset) << 8);
+			int16_t y = mii_bank_peek(main, MOUSE_Y_LO + c->slot_offset) |
+						(mii_bank_peek(main, MOUSE_Y_HI + c->slot_offset) << 8);
+			// clamp coordinates
+#define CLAMP(__v, __min, __max) \
+		((__v) < (__min) ? (__min) : (__v) > (__max) ? (__max) : (__v))
+
+			x = CLAMP(x, mii->mouse.min_x, mii->mouse.max_x);
+			y = CLAMP(y, mii->mouse.min_y, mii->mouse.max_y);
+			mii->mouse.x = x;
+			mii->mouse.y = y;
+		//	printf("pos mouse %d,%d\n", mii->mouse.x, mii->mouse.y);
+		}	break;
+		case 7: {	// set mouse
 			if (byte == 0) {
 				mii->mouse.min_x = mii_bank_peek(main, CLAMP_MIN_LO) |
 									(mii_bank_peek(main, CLAMP_MIN_HI) << 8);
@@ -296,17 +313,23 @@ _mii_mouse_access(
 			printf("Mouse clamp to %d,%d - %d,%d\n",
 					mii->mouse.min_x, mii->mouse.min_y,
 					mii->mouse.max_x, mii->mouse.max_y);
-			break;
+		}	break;
 		case 8: // home mouse
 			mii->mouse.x = mii->mouse.min_x;
 			mii->mouse.y = mii->mouse.min_y;
 			break;
-		case 0xc: // init mouse
+		case 0x9: {	// init mouse
 			mii->mouse.min_x = mii->mouse.min_y = 0;
 			mii->mouse.max_x = mii->mouse.max_y = 1023;
 			mii->mouse.enabled = 0;
 			mii_bank_poke(main, MOUSE_MODE + c->slot_offset, 0x0);
-			break;
+			// also poke default clamp values
+			mii_bank_poke(main, CLAMP_MIN_LO, 0);
+			mii_bank_poke(main, CLAMP_MIN_HI, 0);
+			mii_bank_poke(main, CLAMP_MAX_LO, 0xff);
+			mii_bank_poke(main, CLAMP_MAX_HI, 0x3);
+			printf("Mouse init\n");
+		}	break;
 		default:
 			printf("%s PC:%04x addr %04x %02x wr:%d\n", __func__,
 					mii->cpu.PC, addr, byte, write);
@@ -374,6 +397,13 @@ _mii_mish_mouse(
 			printf("  mode: ");
 			for (int i = 0; i < 4; i++)
 				printf("%s ", (mode & (1 << i)) ? mode_bits[i] : ".");
+
+			// print clamp values
+			uint16_t min_x = mii_bank_peek(main, CLAMP_MIN_LO) |
+							(mii_bank_peek(main, CLAMP_MIN_HI) << 8);
+			uint16_t max_x = mii_bank_peek(main, CLAMP_MAX_LO) |
+							(mii_bank_peek(main, CLAMP_MAX_HI) << 8);
+			printf("\n  clamp: %d,%d - %d,%d\n", min_x, min_x, max_x, max_x);
 		}
 		return;
 	}

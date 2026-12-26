@@ -6,12 +6,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <sys/socket.h>
 #include <netinet/in.h>
-#include <sys/select.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <unistd.h>
 #include <signal.h>
 #include "mish_priv.h"
@@ -24,6 +21,12 @@
 #define TV(w)
 #endif
 #include <arpa/telnet.h>
+
+/*
+ * Flag used in c->vts.seq while a NAWS subnegotiation has just seen an IAC.
+ * The actual NAWS state value only uses the low 24 bits.
+ */
+#define MISH_VT_TELNET_NAWS_IAC (1u << 24)
 
 /*
  * Ask remote telnet client to turn off echo, and send us the NAWS
@@ -59,6 +62,27 @@ _mish_telnet_parse(
 	/*
 	 * To handle telnet sequences, we pause the VT decoder
 	 */
+	int escaped = 0;
+	/*
+	 * An IAC inside a NAWS subnegotiation either escapes a payload 0xff
+	 * (IAC IAC) or terminates it (IAC SE). Handle it before the state
+	 * switch since the state has the flag bit added to it.
+	 */
+	if (c->vts.seq & MISH_VT_TELNET_NAWS_IAC) {
+		c->vts.seq &= ~MISH_VT_TELNET_NAWS_IAC;
+		if (ch == SE) {		// empty/truncated NAWS
+			c->vts.seq = MISH_VT_RAW;
+			c->vts.seq_want = 0;
+			return 1;
+		}
+		if (ch != IAC) {	// malformed subnegotiation
+			c->vts.seq = MISH_VT_RAW;
+			c->vts.seq_want = 0;
+			return 1;
+		}
+		// IAC IAC is an escaped 0xff payload byte, process it as data
+		escaped = 1;
+	}
 	switch (c->vts.seq) {
 		case MISH_VT_RAW:
 			if (ch == IAC) {
@@ -117,6 +141,14 @@ _mish_telnet_parse(
 			}
 			return 1;
 		case (MISH_VT_SEQ(TELNET, SB) << 8 | (TELOPT_NAWS)): {
+			/*
+			 * The escaped-IAC case is handled before the switch; here we
+			 * only collect the four payload bytes.
+			 */
+			if (ch == IAC && !escaped) {
+				c->vts.seq |= MISH_VT_TELNET_NAWS_IAC;
+				return 1;
+			}
 			switch (c->vts.seq_want++) {
 				case 0:
 					c->vts.p[0] = 0;
@@ -133,6 +165,7 @@ _mish_telnet_parse(
 				c->flags |= MISH_CLIENT_HAS_WINDOW_SIZE |
 								MISH_CLIENT_UPDATE_WINDOW;
 				c->vts.seq = MISH_VT_RAW;
+				c->vts.seq_want = 0;
 				c->vts.done = 1;
 				return 1;
 			}

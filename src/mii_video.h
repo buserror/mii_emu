@@ -19,18 +19,29 @@
  */
 #define MII_VIDEO_DEBUG_HEAPMAP	0
 
-// TODO move VRAM stuff to somewhere else
 #define MII_VIDEO_WIDTH		(280 * 2)
 #define MII_VIDEO_HEIGHT	(192 * 2)
 
+#define MII_VIDEO_MIXED_LINE 		(192 - (4 * 8))
+// frequency of the blinking text, in frames. When that bit changes, we flash
+#define MII_VIDEO_FLASH_FRAME_MASK 	0x10
+
+/* this 'dims' the colors for every second line of pixels
+ * This is a very very cheap filter but it works really well!
+ */
+#define C_SCANLINE_MASK 0xffc0c0c0
+
+#define MII_VIDEO_PALETTE_COUNT 5
+
 struct mii_t;
 struct mii_video_t;
+struct mii_bank_t;
 
 typedef void (*mii_video_line_drawing_cb)(
 					struct mii_video_t *video,
 					uint32_t 			sw,
-					mii_bank_t * 		main,
-					mii_bank_t * 		aux );
+					struct mii_bank_t * main,
+					struct mii_bank_t * aux );
 typedef void (*mii_video_line_check_cb)(
 					struct mii_video_t *video,
 					uint32_t 			sw,
@@ -58,6 +69,17 @@ typedef union mii_video_clut_t {
 	};
 	mii_color_t 		colors[(2*16) + 16 + 10 /*+ 8*/ + 2 + 2];
 } mii_video_clut_t;
+
+// Moved from mii_video_utils.c
+typedef struct mii_palette_t {
+	const char * 	name;
+	uint32_t 		mono_color;
+	mii_color_t 	color[16];
+} mii_palette_t;
+
+extern const mii_palette_t palettes[];
+extern const mii_video_clut_t mii_base_clut;
+
 
 typedef struct mii_video_t {
 	void *				state;		// protothread state in mii_video.c

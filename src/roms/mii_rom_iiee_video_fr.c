@@ -518,7 +518,7 @@ static const uint8_t mii_rom_iiee_video_fr[] = {
 };
 static mii_rom_t iiee_video_fr_rom = {
 	.name = "iiee_video_fr",
-	.class = "video",
+	.cls = "video",
 	.description = "Apple IIe Video ROM FR",
 	.rom = mii_rom_iiee_video_fr,
 	.len = 8192,

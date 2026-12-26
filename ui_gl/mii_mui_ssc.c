@@ -83,10 +83,12 @@ mii_mui_ssc_load_conf(
 	printf("%s config %s %d bits %d parity %d stop %d hw %d\n",
 			__func__, config->device, config->baud, config->bits,
 			config->parity, config->stop, config->hw_handshake);
-	for (int i = 0; items->e[i].title; i++) {
-		if (items->e[i].uid == config->baud) {
-			mui_control_set_value(m->baud, i);
-			break;
+	if (items && items->e) {
+		for (int i = 0; items->e[i].title; i++) {
+			if (items->e[i].uid == (uint32_t)config->baud) {
+				mui_control_set_value(m->baud, i);
+				break;
+			}
 		}
 	}
 	char *fname = config->device;
@@ -145,7 +147,6 @@ _mii_ssc_stdfile_cb(
 				mui_control_set_title(m->dev.fname, basename(dup));
 				free(dup);
 				mui_control_set_state(m->dev.icon, MUI_CONTROL_STATE_NORMAL);
-				mui_control_set_state(m->load, MUI_CONTROL_STATE_NORMAL);
 				mui_control_set_state(m->load, MUI_CONTROL_STATE_NORMAL);
 			}
 			mui_control_set_state(m->dev.icon, MUI_CONTROL_STATE_NORMAL);
@@ -245,161 +246,54 @@ mii_mui_configure_ssc(
 		mii_ssc_conf_t *config)
 {
 	mui_t *ui = mui;
-	float base_size = mui_font_find(ui, "main")->size;
-	float margin = base_size * 0.7;
-	float base_height = base_size * 1.4;
+
 	mui_window_t *w = mui_window_get_by_id(mui, MII_SSC_WINDOW_ID);
 	if (w) {
 		mui_window_select(w);
 		return w;
 	}
-	c2_pt_t where = {};
-	c2_rect_t wpos = C2_RECT_WH(where.x, where.y, 620, 320);
-	if (where.x == 0 && where.y == 0)
-		c2_rect_offset(&wpos,
-			(ui->screen_size.x / 2) - (c2_rect_width(&wpos) / 2),
-			(ui->screen_size.y * 0.4) - (c2_rect_height(&wpos) / 2));
-	char *label;
-	asprintf(&label, "Super Serial Card (Slot %d)",
-				config->slot_id + 1);
-	w = mui_window_create(mui, wpos, NULL, MUI_WINDOW_LAYER_MODAL,
-					label, sizeof(mii_mui_ssc_t));
+
+	w = mui_dialog_load(
+		mui, "configure_ssc", MUI_WINDOW_LAYER_MODAL,
+		sizeof(mii_mui_ssc_t));
+	if (!w) {
+		printf("%s: failed to load configure_ssc dialog from resources\n", __func__);
+		return NULL;
+	}
+	mii_mui_ssc_t *m = (mii_mui_ssc_t *)w;
+	printf("%s: ssc loaded from resources\n", __func__);
 	mui_window_set_id(w, MII_SSC_WINDOW_ID);
-	mii_mui_ssc_t * m = (mii_mui_ssc_t*)w;
-	m->dst = config;
-	m->config = *config;
+	// Center it
+	c2_rect_t wpos = w->frame;
+	c2_coord_t width = c2_rect_width(&wpos);
+	c2_coord_t height = c2_rect_height(&wpos);
+	wpos.l = (ui->screen_size.x / 2) - (width / 2);
+	wpos.t = (ui->screen_size.y * 0.4) - (height / 2);
+	wpos.r = wpos.l + width;
+	wpos.b = wpos.t + height;
+	mui_window_set_frame(w, wpos);
 
-	mui_control_t * c = NULL;
-	c2_rect_t cf;
-	cf = C2_RECT_WH(0, 0, base_size * 4, base_height);
-	c2_rect_left_of(&cf, c2_rect_width(&w->content), margin);
-	c2_rect_top_of(&cf, c2_rect_height(&w->content), margin);
-	m->load = c = mui_button_new(w,
-					cf, MUI_BUTTON_STYLE_DEFAULT,
-					"OK", MII_SSC_SAVE);
-	c->key_equ = MUI_KEY_EQU(0, 13);
-	c->state = MUI_CONTROL_STATE_DISABLED;
-	c2_rect_left_of(&cf, cf.l, margin);
-	c = mui_button_new(w,
-					cf, MUI_BUTTON_STYLE_NORMAL,
-					"Cancel", MII_SSC_CANCEL);
-	c->key_equ = MUI_KEY_EQU(0, 27);
+	m->load = mui_control_get_by_id(w, MII_SSC_SAVE);
+	m->dev.button = mui_control_get_by_id(w, MII_SSC_SELECT);
+	m->dev.fname = mui_control_get_by_id(w, FCC('f','n','a','m'));
+	m->dev.icon = mui_control_get_by_id(w, FCC('i','c','o','n'));
+	m->baud = mui_control_get_by_id(w, MII_SSC_BAUD);
+	m->handshake = mui_control_get_by_id(w, MII_SSC_HANDSHAKE);
+	m->bits[0] = mui_control_get_by_id(w, FCC('b','i','t','0'));
+	m->bits[1] = mui_control_get_by_id(w, FCC('b','i','t','1'));
+	m->parity[0] = mui_control_get_by_id(w, FCC('p','a','r','0'));
+	m->parity[1] = mui_control_get_by_id(w, FCC('p','a','r','1'));
+	m->parity[2] = mui_control_get_by_id(w, FCC('p','a','r','2'));
+	m->stops[0] = mui_control_get_by_id(w, FCC('s','t','o','0'));
+	m->stops[1] = mui_control_get_by_id(w, FCC('s','t','o','1'));
 
-	c2_rect_set(&cf, margin, (margin/2),
-					c2_rect_width(&w->frame) - margin - 0,
-					(margin/2) + base_size);
-
-	c2_rect_t cp = cf;
-	cp.l -= margin * 0.2;
-	cp.b += base_size * 1.3;
-
-	mii_mui_fileselect_widget(&m->dev, w, &cf, "Device:", "Select…", NULL);
-	m->dev.button->uid = MII_SSC_SELECT;
-	m->dev.button->key_equ = MUI_KEY_EQU(MUI_MODIFIER_ALT, 's');
-
-	c2_rect_right_of(&cf, 0, margin);
-	c2_rect_bottom_of(&cf, cf.b, margin);
-	cf.r = cf.l + 80;
-	cf.b = cf.t + 34;
-	c = mui_textbox_new(w, cf, "Baud:", NULL,
-			MUI_TEXT_ALIGN_RIGHT|MUI_TEXT_ALIGN_MIDDLE);
-
-	c2_rect_t popr = cf;
-	c2_rect_right_of(&popr, cf.r, margin/2);
-	popr.b = cf.t + 34;
-	popr.r = popr.l + 160;
-	m->baud = c = mui_popupmenu_new(w,
-				popr, "Popup", MII_SSC_BAUD, MUI_TEXT_ALIGN_CENTER);
-	mui_menu_items_t *items = mui_popupmenu_get_items(c);
-	mui_menu_items_add(items, (mui_menu_item_t){.title="1200", .uid=1200 });
-	mui_menu_items_add(items, (mui_menu_item_t){.title="2400", .uid=2400 });
-	mui_menu_items_add(items, (mui_menu_item_t){.title="4800", .uid=4800 });
-	mui_menu_items_add(items, (mui_menu_item_t){.title="9600", .uid=9600 });
-	mui_menu_items_add(items, (mui_menu_item_t){.title="19200", .uid=19200 });
-	// popup needs to be NULL terminated, AND prepared()
-	mui_menu_items_add(items, (mui_menu_item_t){.title=NULL });
-	mui_popupmenu_prepare(c);
-
-	// this tell libmui that it can clear the radio values of the 'sister'
-	// radio buttons when one matching the uid&mask is selected
-	uint32_t uid_mask = FCC(0xff,0xff,0xff,0);
-	c2_rect_right_of(&cf, popr.r, margin);
-	cf.t += 1;
-	cf.b = cf.t + base_size;
-	cf.r = cf.l + 95;
-	c2_rect_t base_radio = cf;
-	base_radio.l = margin;
-	m->bits[0] = c = mui_button_new(w,
-					cf, MUI_BUTTON_STYLE_RADIO,
-					"8 bits", FCC('b','i','t','0'));
-	c->key_equ = MUI_KEY_EQU(MUI_MODIFIER_ALT, '8');
-	c->uid_mask = uid_mask;
-	c->value = 1;
-	c2_rect_right_of(&cf, cf.r, margin);
-	cf.r = cf.l + 160;
-	m->bits[1] = c = mui_button_new(w,
-					cf, MUI_BUTTON_STYLE_RADIO,
-					"7 bits Data", FCC('b','i','t','1'));
-	c->key_equ = MUI_KEY_EQU(MUI_MODIFIER_ALT, '7');
-	c->uid_mask = uid_mask;
-
-	cf = base_radio;
-	c2_rect_bottom_of(&cf, cf.b, margin);
-	cf.r = cf.l + 70;
-	m->parity[0] = c = mui_button_new(w,
-					cf, MUI_BUTTON_STYLE_RADIO,
-					"No", FCC('p','a','r','0'));
-	c->key_equ = MUI_KEY_EQU(MUI_MODIFIER_ALT, 'n');
-	c->uid_mask = uid_mask;
-	c->value = 1;
-	c2_rect_right_of(&cf, cf.r, margin);
-	cf.r = cf.l + 80;
-	m->parity[1] = c = mui_button_new(w,
-					cf, MUI_BUTTON_STYLE_RADIO,
-					"Odd", FCC('p','a','r','1'));
-	c->key_equ = MUI_KEY_EQU(MUI_MODIFIER_ALT, 'o');
-	c->uid_mask = uid_mask;
-	c2_rect_right_of(&cf, cf.r, margin);
-	cf.r = cf.l + 170;
-	m->parity[2] = c = mui_button_new(w,
-					cf, MUI_BUTTON_STYLE_RADIO,
-					"Even Parity", FCC('p','a','r','2'));
-	c->key_equ = MUI_KEY_EQU(MUI_MODIFIER_ALT, 'e');
-	c->uid_mask = uid_mask;
-
-	c2_rect_right_of(&cf, cf.r, margin);
-//	cf.l = base_radio.l;
-	cf.r = cf.l + 50;
-	m->stops[0] = c = mui_button_new(w,
-					cf, MUI_BUTTON_STYLE_RADIO,
-					"1", FCC('s','t','o','0'));
-	c->key_equ = MUI_KEY_EQU(MUI_MODIFIER_ALT, '1');
-	c->uid_mask = uid_mask;
-	c->value = 1;
-	c2_rect_right_of(&cf, cf.r, margin);
-	cf.r = cf.l + 120;
-	m->stops[1] = c = mui_button_new(w,
-					cf, MUI_BUTTON_STYLE_RADIO,
-					"2 Stops", FCC('s','t','o','1'));
-	c->key_equ = MUI_KEY_EQU(MUI_MODIFIER_ALT, '2');
-	c->uid_mask = uid_mask;
-
-	cf.b = cf.t + base_size;
-	c2_rect_bottom_of(&cf, cf.b, margin);
-	c2_rect_right_of(&cf, 0, margin);
-	cf.r = cf.l + 280;
-	m->handshake = c = mui_button_new(w,
-					cf, MUI_BUTTON_STYLE_CHECKBOX,
-					"Hardware Handshake",
-					MII_SSC_HANDSHAKE);
-	c->key_equ = MUI_KEY_EQU(MUI_MODIFIER_ALT, 'h');
-	c = mui_controls_first(&w->controls, MUI_CONTROLS_ALL);
+	mui_control_t * c = mui_controls_first(&w->controls, MUI_CONTROLS_ALL);
 	for (; c; c = mui_controls_next(c, MUI_CONTROLS_ALL)) {
 		if (mui_control_get_uid(c) == 0)
 			continue;
 		mui_control_set_action(c, _mii_ssc_action_cb, m);
 	}
 	mii_mui_ssc_load_conf(m, &m->config);
+	mui_window_show(w);
 	return w;
 }
-

@@ -51,7 +51,7 @@ _mii_speaker_write(
 		close(mii_speaker_debug_fd);
 		mii_speaker_debug_fd = -1;
 	}
-	#endif
+#endif
 }
 
 static void
@@ -139,6 +139,17 @@ _mii_speaker_timer_cb(
 				(MII_AUDIO_FRAME_SIZE / 2) * s->source.sink->clk_per_sample;
 }
 
+static void
+_mii_speaker_audio_reset(
+		mii_audio_source_t *source)
+{
+	mii_speaker_t *s = (mii_speaker_t *)((uint8_t *)source -
+							__builtin_offsetof(mii_speaker_t, source));
+	s->source.state = MII_AUDIO_IDLE;
+	s->last_click_cycle = s->mii->cpu.total_cycle;
+	s->last_fill_cycle = s->mii->cpu.total_cycle;
+}
+
 // Initialize the speaker with the frame size in samples
 void
 mii_speaker_init(
@@ -148,6 +159,8 @@ mii_speaker_init(
 	s->mii = mii;
 	s->sample = -MII_SPEAKER_BASE_SAMPLE;
 	s->source.state = MII_AUDIO_IDLE;
+	s->source.reset = _mii_speaker_audio_reset;
+	s->source.name = "Speaker";
 	mii_audio_add_source(&mii->audio, &s->source);
 	// disabled at start...
 	s->timer_id = mii_timer_register(mii,

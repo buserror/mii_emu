@@ -65542,7 +65542,7 @@ static const uint8_t mii_rom_epromcard[] = {
 };
 static mii_rom_t epromcard_rom = {
 	.name = "epromcard",
-	.class = "epromcard",
+	.cls = "epromcard",
 	.description = "EEPROM Card ROM",
 	.rom = mii_rom_epromcard,
 	.len = 1048576,

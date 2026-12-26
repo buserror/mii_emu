@@ -22,7 +22,7 @@ static const uint8_t mii_rom_smartport[] = {
 };
 static mii_rom_t smartport_rom = {
 	.name = "smartport",
-	.class = "smartport",
+	.cls = "smartport",
 	.description = "Smartport Driver ROM",
 	.rom = mii_rom_smartport,
 	.len = 256,

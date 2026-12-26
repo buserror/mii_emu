@@ -8,3 +8,5 @@ callgrind.out.*
 *.miov
 hezner
 *_scrot.png
+.aider*
+.cecli*

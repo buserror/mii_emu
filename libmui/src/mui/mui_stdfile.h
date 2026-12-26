@@ -23,9 +23,9 @@ enum mui_std_action_e {
 };
 enum mui_std_flags_e {
 	// 'pattern' is a GNU extended regexp applied to filenames.
-	MUI_STDF_FLAG_REGEXP 	= (1 << 0),
+	MUI_STDF_FLAG_REGEXP 		= (1 << 0),
 	// don't use the 'pref_directory', load, or same preference files
-	MUI_STDF_FLAG_NOPREF 	= (1 << 1),
+	MUI_STDF_FLAG_NOPREF 		= (1 << 1),
 };
 
 /*

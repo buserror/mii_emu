@@ -9,7 +9,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include "mish_priv.h"
-#include "mish_priv_line.h"
 
 static const mish_line_t zero = {};
 
@@ -25,7 +24,7 @@ _mish_line_add(
 	nl->size = l;
 	nl->len = length;
 	memcpy(nl->line, buffer, length);
-	nl->line[l] = 0;
+	nl->line[length] = 0;
 	nl->stamp = _mish_stamp_ms();
 	TAILQ_INSERT_TAIL(q, nl, self);
 	return nl;

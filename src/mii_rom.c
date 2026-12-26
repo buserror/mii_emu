@@ -24,8 +24,8 @@ mii_rom_register(
 	// insert in the queue, but keep it sorted by class, then name
 	mii_rom_t *r, *prev = NULL;
 	SLIST_FOREACH(r, &mii_rom_queue, self) {
-		int class = strcmp(rom->class, r->class);
-		if (class < 0 || (class == 0 && strcmp(rom->name, r->name) < 0))
+		int cls = strcmp(rom->cls, r->cls);
+		if (cls < 0 || (cls == 0 && strcmp(rom->name, r->name) < 0))
 			break;
 		prev = r;
 	}
@@ -56,23 +56,70 @@ mii_rom_get(
 mii_rom_t *
 mii_rom_get_class(
 		mii_rom_t * prev,
-		const char *class)
+		const char *cls)
 {
 	mii_rom_t *rom;
 
 	// if prev is NULL, we want the first that matches that class
 	if (!prev) {
 		SLIST_FOREACH(rom, &mii_rom_queue, self) {
-			if (strcmp(rom->class, class) == 0)
+			if (strcmp(rom->cls, cls) == 0)
 				return rom;
 		}
-		fprintf(stderr, "%s: ROM class %s not found\n", __func__, class);
+		fprintf(stderr, "%s: ROM class %s not found\n", __func__, cls);
 		return NULL;
 	}
 	// else we want the next one that matches that class.
 	// list is sorted by class, so we can just check the next one
 	rom = SLIST_NEXT(prev, self);
-	if (rom && strcmp(rom->class, class) == 0)
+	if (rom && strcmp(rom->cls, cls) == 0)
 		return rom;
 	return NULL;
+}
+
+// return the index of the rom 'name' of the class 'class' in the list
+// or -1 if not found
+int
+mii_rom_get_rom_index(
+		const char *class,
+		const char *name)
+{
+	mii_rom_t *rom;
+	unsigned i = 0;
+
+	SLIST_FOREACH(rom, &mii_rom_queue, self) {
+		if (strcmp(rom->cls, class) == 0) {
+			if (strcmp(rom->name, name) == 0)
+				return i;
+			i++;
+		}
+	}
+	fprintf(stderr, "%s: ROM '%s:%s' index not found\n", __func__, class, name);
+	return -1;
+}
+
+// return the name of the rom 'index' of the class 'class' in the list
+// or -1 if not found
+int
+mii_rom_get_rom_name(
+		const char *class,
+		unsigned	index,
+		unsigned int len,
+		char 		name[len])
+{
+	mii_rom_t *rom;
+	unsigned i = 0;
+
+	SLIST_FOREACH(rom, &mii_rom_queue, self) {
+		if (strcmp(rom->cls, class) == 0) {
+			if (i == index) {
+				snprintf(name, len, "%s", rom->name);
+				name[len - 1] = 0;
+				return 0;
+			}
+			i++;
+		}
+	}
+	fprintf(stderr, "%s: ROM '%s' index %d not found\n", __func__, class, index);
+	return -1;
 }

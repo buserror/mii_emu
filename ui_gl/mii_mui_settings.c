@@ -202,6 +202,8 @@ const mii_slot_driver_t mii_slot_driver[MII_SLOT_DRIVER_COUNT] = {
 		.driver = "eecard", .label = "", .description = ""},
 	[MII_SLOT_DRIVER_MOCKINGBOARD] = {
 		.driver = "mockingboard", .label = "", .description = ""},
+	[MII_SLOT_DRIVER_UTHERNET2]	= {
+		.driver = "uthernet2", .label = "", .description = ""},
 #ifdef MII_DANII
 	[MII_SLOT_DRIVER_DANII]		= {
 		.driver = "danii", .label = "", .description = ""},
@@ -222,13 +224,34 @@ mii_emu_save(
 				config->titan_accelerator ? "1" : "0");
 	mii_config_set(cf, section, "no_slot_clock",
 				config->no_slot_clock ? "1" : "0");
+	mii_config_set(cf, section, "ramworks",
+				config->ramworks ? "1" : "0");
+	sprintf(label, "%d", config->ramworks_size);
+	mii_config_set(cf, section, "ramworks_size", label);
+	mii_config_set(cf, section, "mockingboard_stealth",
+				config->stealth_mockingboard ? "1" : "0");
 	mii_config_set(cf, section, "audio_muted",
 				config->audio_muted ? "1" : "0");
 	// audio volume
 	sprintf(label, "%.2f", config->audio_volume);
 	mii_config_set(cf, section, "audio_volume", label);
-	sprintf(label, "%d", config->video_mode);
-	mii_config_set(cf, section, "video_mode", label);
+	sprintf(label, "%.2f", config->speaker_volume);
+	mii_config_set(cf, section, "speaker_volume", label);
+	sprintf(label, "%.2f", config->mockingboard_volume);
+	mii_config_set(cf, section, "mockingboard_volume", label);
+	sprintf(label, "%.2f", config->reverb_mix);
+	mii_config_set(cf, section, "reverb_mix", label);
+	mii_config_set(cf, section, "reverb_enabled",
+				config->reverb_enabled ? "1" : "0");
+
+	section = mii_config_get_section(cf, "video", true);
+
+	sprintf(label, "%d", config->video.mode);
+	mii_config_set(cf, section, "mode", label);
+	sprintf(label, "%d", config->video.distortion);
+	mii_config_set(cf, section, "distortion", label);
+	mii_config_set(cf, section, "rom",
+				config->video.rom);
 
 	section = mii_config_get_section(cf, "joystick", true);
 	mii_config_set(cf, section, "device",
@@ -243,6 +266,8 @@ mii_emu_save(
 		sprintf(label, "%d", config->joystick.axes[i]);
 		mii_config_set(cf, section, name, label);
 	}
+	mii_config_set(cf, section, "reproject",
+				config->joystick.reproject ? "1" : "0");
 	section = mii_config_get_section(cf, "loadbin", true);
 	mii_config_set(cf, section, "path",
 				config->loadbin.path);
@@ -254,6 +279,8 @@ mii_emu_save(
 	mii_config_set(cf, section, "addr", label);
 	sprintf(label, "%d", config->loadbin.auto_reload);
 	mii_config_set(cf, section, "auto_reload", label);
+	sprintf(label, "%d", config->loadbin.set_pc);
+	mii_config_set(cf, section, "set_pc", label);
 
 	for (int i = 0; i < 7; i++) {
 		char key[32];
@@ -325,22 +352,59 @@ mii_emu_load(
 	if (!cf || !config)
 		return -1;
 	mii_config_line_t * section = mii_config_get_section(cf, "emu", false);
+	mii_config_line_t * cl;
 	if (section) {
-		mii_config_line_t * cl = mii_config_get(cf, section, "titan");
+		cl = mii_config_get(cf, section, "titan");
 		if (cl)
 			config->titan_accelerator = atoi(cl->value);
 		cl = mii_config_get(cf, section, "no_slot_clock");
 		if (cl)
 			config->no_slot_clock = atoi(cl->value);
+		cl = mii_config_get(cf, section, "ramworks");
+		if (cl)
+			config->ramworks = atoi(cl->value);
+		cl = mii_config_get(cf, section, "ramworks_size");
+		if (cl)
+			config->ramworks_size = atoi(cl->value);
+		cl = mii_config_get(cf, section, "mockingboard_stealth");
+		if (cl)
+			config->stealth_mockingboard = atoi(cl->value);
 		cl = mii_config_get(cf, section, "audio_muted");
 		if (cl)
 			config->audio_muted = !!atoi(cl->value);
 		cl = mii_config_get(cf, section, "audio_volume");
 		if (cl)
 			config->audio_volume = atof(cl->value);
+		cl = mii_config_get(cf, section, "speaker_volume");
+		if (cl)
+			config->speaker_volume = atof(cl->value);
+		cl = mii_config_get(cf, section, "mockingboard_volume");
+		if (cl)
+			config->mockingboard_volume = atof(cl->value);
+		cl = mii_config_get(cf, section, "reverb_mix");
+		if (cl)
+			config->reverb_mix = atof(cl->value);
+		cl = mii_config_get(cf, section, "reverb_enabled");
+		if (cl)
+			config->reverb_enabled = !!atoi(cl->value);
+
+		// old config format
 		cl = mii_config_get(cf, section, "video_mode");
 		if (cl)
-			config->video_mode = atoi(cl->value);
+			config->video.mode = atoi(cl->value);
+	}
+
+	section = mii_config_get_section(cf, "video", false);
+	if (section) {
+		mii_config_line_t * cl = mii_config_get(cf, section, "mode");
+		if (cl)
+			config->video.mode = atoi(cl->value);
+		cl = mii_config_get(cf, section, "distortion");
+		if (cl)
+			config->video.distortion = atoi(cl->value);
+		cl = mii_config_get(cf, section, "rom");
+		if (cl)
+			strcpy(config->video.rom, cl->value);
 	}
 
 	section = mii_config_get_section(cf, "joystick", false);
@@ -360,6 +424,9 @@ mii_emu_load(
 			if (cl)
 				config->joystick.axes[i] = atoi(cl->value);
 		}
+		cl = mii_config_get(cf, section, "reproject");
+		if (cl)
+			config->joystick.reproject = atoi(cl->value);
 	}
 	section = mii_config_get_section(cf, "loadbin", false);
 	if (section) {
@@ -378,6 +445,9 @@ mii_emu_load(
 		cl = mii_config_get(cf, section, "auto_reload");
 		if (cl)
 			config->loadbin.auto_reload = atoi(cl->value);
+		cl = mii_config_get(cf, section, "set_pc");
+		if (cl)
+			config->loadbin.set_pc = atoi(cl->value);
 	}
 
 	for (int i = 0; i < 7; i++) {

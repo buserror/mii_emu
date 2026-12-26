@@ -21,6 +21,7 @@
 #include "mui.h"
 #include "mii_mui_settings.h"
 #include "mii_floppy.h"
+#include "mii_thread.h"
 
 enum mii_mui_transition_e {
 	MII_MUI_TRANSITION_NONE,
@@ -91,9 +92,10 @@ typedef struct mii_mui_t {
 	}							floppy[2];
 
 	mii_machine_config_t	config;
-	mii_loadbin_conf_t		loadbin_conf;
 
 	mii_config_file_t		cf;
+
+	mii_threads_t			threads;
 } mii_mui_t;
 
 void
@@ -128,6 +130,12 @@ void
 mii_generate_floppy_mesh(
 		mii_mui_v_array_t	* 	vtx,
 		float 			tex_width );
+void
+mii_generate_screen_mesh(
+		mii_mui_t * ui );
+void
+mii_mui_toggle_distortion(
+		mii_mui_t * ui );
 
 // slot can be <= 0 to open the machine dialog instead
 void

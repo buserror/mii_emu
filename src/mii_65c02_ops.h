@@ -10,6 +10,12 @@
 
 #include <stdint.h>
 
+#if defined(__GNUC__) && (__GNUC__ >= 8) && !defined(ATTRIBUTE_NONSTRING)
+# define ATTRIBUTE_NONSTRING __attribute__((nonstring))
+#else
+# define ATTRIBUTE_NONSTRING
+#endif
+
 typedef struct mii_op_desc_t {
 	uint32_t 		op : 8,
 					mode : 4,
@@ -23,7 +29,7 @@ typedef struct mii_op_desc_t {
 } mii_op_desc_t;
 
 typedef struct mii_op_t {
-	char 			name[4];
+	char 			name[4] ATTRIBUTE_NONSTRING;
 	mii_op_desc_t 	desc;
 } mii_op_t;
 

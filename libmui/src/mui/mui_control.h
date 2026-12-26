@@ -15,6 +15,18 @@
 #include <mui/mui_window.h>
 
 
+typedef struct mui_cdef_desc_t {
+    char        compatible[64];
+    char        id[5];
+    c2_rect_t   bounds;
+} mui_cdef_desc_t;
+
+typedef struct mui_cdef_serialize_t {
+    mui_cdef_desc_t desc;
+    void           *fdt;
+    int             node_offset;
+} mui_cdef_serialize_t;
+
 enum mui_cdef_e {
 	MUI_CDEF_INIT = 0,	// param is NULL
 	MUI_CDEF_DISPOSE,	// param is NULL
@@ -31,6 +43,11 @@ enum mui_cdef_e {
 	// first control that can accept it
 	MUI_CDEF_FOCUS,	// param is int* with 0,1
 	MUI_CDEF_CAN_FOCUS,// param is NULL, return true or false
+	// Introspection and serialization
+	MUI_CDEF_GET_DESC, 	// param is mui_cdef_desc_t*
+	MUI_CDEF_SERIALIZE, // param is mui_cdef_serialize_t*
+	// called when control's own visibility changes, param is a bool* with the new state
+	MUI_CDEF_SET_VISIBLE,
 };
 typedef bool (*mui_cdef_p)(
 				struct mui_control_t * 	c,
@@ -78,6 +95,7 @@ typedef struct mui_control_t {
 	c2_rect_t					frame;
 	mui_key_equ_t				key_equ; // keystroke to select this control
 	char *						title;
+	struct mui_font_t *			font;	// specific font for this control
 	mui_action_queue_t			actions;
 } mui_control_t;
 
@@ -102,6 +120,23 @@ mui_control_new(
 void
 mui_control_dispose(
 		mui_control_t * c );
+
+/*
+ * Set a specific font for this control. If set to NULL, the control
+ * will use the default font.
+ */
+void
+mui_control_set_font(
+		mui_control_t * c,
+		struct mui_font_t * font );
+/*
+ * Get the font for this control. If no specific font is set, it
+ * will return the default font "main".
+ */
+struct mui_font_t *
+mui_control_get_font(
+		mui_control_t * c );
+
 uint32_t
 mui_control_get_type(
 		mui_control_t * c );
@@ -116,6 +151,10 @@ mui_control_t *
 mui_control_get_by_id(
 		mui_window_t * 	win,
 		uint32_t 		uid );
+mui_control_t *
+mui_control_get_by_index(
+		mui_window_t * 	win,
+		int 			index );
 void
 mui_control_inval(
 		mui_control_t * c );
@@ -171,3 +210,14 @@ mui_control_t *
 mui_control_switch_focus(
 		mui_window_t * win,
 		int 			dir );
+
+void
+mui_control_show(
+		mui_control_t * c);
+void
+mui_control_hide(
+		mui_control_t * c);
+void
+mui_control_set_visible(
+		mui_control_t * c,
+		bool			visible);

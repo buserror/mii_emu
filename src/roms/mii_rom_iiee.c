@@ -1030,7 +1030,7 @@ static const uint8_t mii_rom_iiee[] = {
 };
 static mii_rom_t iiee_rom = {
 	.name = "iiee",
-	.class = "main",
+	.cls = "main",
 	.description = "Apple IIe ROM",
 	.rom = mii_rom_iiee,
 	.len = 16384,

@@ -2054,7 +2054,7 @@ static const uint8_t mii_rom_iic[] = {
 };
 static mii_rom_t iic_rom = {
 	.name = "iic",
-	.class = "main",
+	.cls = "main",
 	.description = "Apple IIc ROM",
 	.rom = mii_rom_iic,
 	.len = 32768,

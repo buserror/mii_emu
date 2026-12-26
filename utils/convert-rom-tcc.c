@@ -17,7 +17,10 @@
 	-d <description>	-- Human description of the rom
 */
 int
-main(int argc, const char * argv[]) {
+main(
+		int argc,
+		const char * argv[])
+{
 	const char * output = NULL;
 	const char * class = NULL;
 	const char * name = NULL;
@@ -90,7 +93,7 @@ main(int argc, const char * argv[]) {
 		fprintf(f, "};\n");
 		fprintf(f, "static mii_rom_t %s_rom = {\n", name);
 		fprintf(f, "\t.name = \"%s\",\n", name);
-		fprintf(f, "\t.class = \"%s\",\n", class);
+		fprintf(f, "\t.cls = \"%s\",\n", class);
 		fprintf(f, "\t.description = \"%s\",\n", desc);
 		fprintf(f, "\t.rom = mii_rom_%s,\n", name);
 		fprintf(f, "\t.len = %ld,\n", size);

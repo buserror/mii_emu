@@ -76,10 +76,11 @@ typedef struct mii_joystick_conf_t {
 	char 					device[MII_PATH_SIZE_MAX];
 	unsigned int 			buttons[2];
 	unsigned int 			axes[2];
+	unsigned int 			reproject : 1;
 } mii_joystick_conf_t;
 
 typedef struct mii_loadbin_conf_t {
-	uint16_t 				active: 1, auto_reload : 1;
+	uint16_t 				active: 1, auto_reload : 1, set_pc : 1;
 	uint16_t 				bank;		// unused for now
 	uint16_t 				addr;		// address in bank
 	char 					path[MII_PATH_SIZE_MAX];
@@ -93,6 +94,7 @@ enum mii_mui_driver_e {
 	MII_SLOT_DRIVER_SSC,
 	MII_SLOT_DRIVER_ROM1MB,
 	MII_SLOT_DRIVER_MOCKINGBOARD,
+	MII_SLOT_DRIVER_UTHERNET2,
 #ifdef MII_DANII
 	MII_SLOT_DRIVER_DANII,
 #endif
@@ -113,9 +115,20 @@ typedef struct mii_machine_config_t {
 							load_defaults : 1,
 							audio_muted : 1,
 							no_slot_clock : 1,
-							titan_accelerator : 1;
-	uint32_t				video_mode;
+							titan_accelerator : 1,
+							ramworks : 1,
+							stealth_mockingboard : 1,
+							reverb_enabled : 1;
+	uint32_t				ramworks_size;
+	struct {
+		uint32_t 			mode;
+		uint32_t 			distortion;
+		char 				rom[MII_PATH_SIZE_MAX];
+	} video;
 	float					audio_volume;
+	float					speaker_volume;
+	float					mockingboard_volume;
+	float					reverb_mix;
 	mii_joystick_conf_t 	joystick;
 	mii_loadbin_conf_t		loadbin;
 	struct {
@@ -144,7 +157,14 @@ enum mii_mui_dialog_e {
 	MII_MUI_DISK2_SAVE 		= FCC('2','D','S','K'),
 	MII_MUI_SMARTPORT_SAVE 	= FCC('S','M','P','T'),
 	MII_MUI_SSC_SAVE 		= FCC('S','S','C',' '),
+	MII_MUI_PREFS_SAVE 		= FCC('P','R','E','F'),
+	MII_MUI_JOYSTICK_SAVE 	= FCC('J','O','Y',' '),
 };
+
+struct mui_window_t *
+mii_mui_configure_prefs(
+		struct mui_t *mui,
+		mii_machine_config_t *config);
 
 struct mui_window_t *
 mii_mui_configure_slots(
@@ -182,6 +202,11 @@ struct mui_window_t *
 mii_mui_configure_ssc(
 		struct mui_t *mui,
 		mii_ssc_conf_t *config);
+
+struct mui_window_t *
+mii_mui_configure_joystick(
+		struct mui_t *mui,
+		mii_joystick_conf_t *config);
 
 /*
  * Config file related

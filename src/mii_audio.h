@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include "fifo_declare.h"
 #include "bsd_queue.h"
+#include "mii_audio_reverb.h"
 
 #define MII_AUDIO_FREQ			(44100)
 // circular buffer
@@ -41,11 +42,13 @@ typedef struct mii_audio_source_t {
 	struct mii_audio_sink_t *		sink;
 	SLIST_ENTRY(mii_audio_source_t) self;
 	uint							state;
+	const char *					name;
 	// mute (without having to the the volume to zero)
 	float			   				volume;			// volume, 0.0 to 10.0
 	float			  				vol_multiplier;	// 0.0 to 1.0
 	mii_audio_frame_t 				fifo;
 	uint 							last_read;
+	void (*reset)(struct mii_audio_source_t *source);
 } mii_audio_source_t;
 
 /*
@@ -68,10 +71,14 @@ typedef struct mii_audio_sink_t {
 	mii_audio_driver_t * 			drv;
 	uint			   				muted : 1, state;
 	SLIST_HEAD(, mii_audio_source_t) source;
+	mii_audio_reverb_t				reverb;
 	// last CPU speed in MHz, to calculate clk_per_sample
 	float			  				cpu_speed;
 	// number of cycles per sample (at current CPU speed)
 	float			   				clk_per_sample;
+	// volume from 0 to 10
+	float							volume;
+	float							vol_multiplier;
 } mii_audio_sink_t;
 
 void
@@ -81,6 +88,10 @@ mii_audio_init(
 
 void
 mii_audio_dispose(
+		mii_audio_sink_t *sink);
+
+void
+mii_audio_reset(
 		mii_audio_sink_t *sink);
 
 void
@@ -101,6 +112,11 @@ mii_audio_run(
 		mii_audio_sink_t *sink );
 // volume from 0 to 10, sets the audio sample multiplier.
 void
-mii_audio_volume(
+mii_audio_source_volume(
 		mii_audio_source_t *source,
+		float volume);
+// volume from 0 to 10, sets the master audio sample multiplier.
+void
+mii_audio_sink_volume(
+		mii_audio_sink_t *sink,
 		float volume);

@@ -134,7 +134,7 @@ static const uint8_t mii_rom_ssc[] = {
 };
 static mii_rom_t ssc_rom = {
 	.name = "ssc",
-	.class = "ssc",
+	.cls = "ssc",
 	.description = "Super Serial Card ROM",
 	.rom = mii_rom_ssc,
 	.len = 2048,

@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <stdio.h>
+// #include <stdio.h>
 #include "mish_priv_vt.h"
 
 #ifndef ARRAY_SIZE
@@ -26,7 +26,7 @@ _mish_vt_sequence_char(
 {
 	// if previous sequence was done, reset it.
 	if (s->done)
-		s->flags = s->seq = s->glyph = s->pc = s->p[0] = 0;
+		s->flags = s->seq = s->glyph = s->pc = s->pn = s->p[0] = 0;
 	switch (s->seq) {
 		case MISH_VT_RAW: {
 			switch (ch) {
@@ -55,10 +55,16 @@ _mish_vt_sequence_char(
 		case MISH_VT_ESC: {
 			if (ch == '[')
 				s->seq = MISH_VT_CSI;
+			else if (ch == 'O')
+				s->seq = MISH_VT_SS3;
 			else {
 				s->seq = (s->seq << 8) | ch;
 				s->done = 1;
 			}
+		}	break;
+		case MISH_VT_SS3: {	// application cursor keys, ESC O <final>
+			s->seq = (s->seq << 8) | ch;
+			s->done = 1;
 		}	break;
 		case MISH_VT_CSIQ:
 		case MISH_VT_CSI: {
@@ -74,7 +80,8 @@ _mish_vt_sequence_char(
 					s->p[s->pc] = (s->p[s->pc] * 10) + (ch - '0');
 					break;
 				case ';': {
-					if (s->pc < ARRAY_SIZE(s->p)) {
+					// room for one more parameter? (p[] is filled in place)
+					if (s->pc + 1 < (int)ARRAY_SIZE(s->p)) {
 						s->pc++;
 						s->p[s->pc] = 0;
 					} else {
@@ -82,6 +89,9 @@ _mish_vt_sequence_char(
 					}
 				}	break;
 				default:
+					// every slot up to pc has been started (by ';' or the
+					// reset above), so they all are valid parameters
+					s->pn = s->pc + 1;
 					if (s->p[s->pc])
 						s->pc++;
 					s->seq = (s->seq << 8) | ch;

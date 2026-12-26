@@ -224,13 +224,15 @@ enum {
 	MII_INIT_TITAN			= (1 << 1), // Install Titan 'card'
 	MII_INIT_SILENT			= (1 << 2), // No audio, ever
 	MII_INIT_MOCKINGBOARD	= (1 << 3), // Install mockingboard
+	MII_INIT_RAMWORKS		= (1 << 4), // Install Ramworks
 	// number of 256KB banks added to the ramworks
-//	MII_INIT_RAMWORKS_BIT	= 4, // bit 4 in flags. Can be up to 12
+	MII_INIT_RAMWORKS_BIT	= 16, // bit 16 in flags. Can be up to 12
 
 	MII_INIT_FULLSCREEN		= (1 << 8),
 	MII_INIT_HIDE_UI		= (1 << 9),
+	MII_INIT_VIDEO_DISTORT	= (1 << 10),
 
-	MII_INIT_DEFAULT 	= MII_INIT_NSC,
+	MII_INIT_DEFAULT 	= 0,
 };
 
 /*

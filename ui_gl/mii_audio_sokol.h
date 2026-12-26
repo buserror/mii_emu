@@ -10,5 +10,5 @@
 #include "mii.h"
 
 void
-mii_sokol_audio_init(
+mii_audio_sokol_init(
 		mii_t *mii);

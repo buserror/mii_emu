@@ -205,21 +205,58 @@ redraw:
 			c->flags &= ~MISH_CLIENT_UPDATE_PROMPT;
 			sprintf(c->prompt, ">>: ");
 			_mish_client_set_prompt(c, c->prompt);
-
+			/*
+			 * The status line: for now a plain horizontal rule, will
+			 * carry status information later on. One row above the
+			 * prompt, both are the "footer" below the scroll region.
+			 */
+			_mish_send_queue_fmt(c, "\033[%d;1H",
+					c->window_size.h - 1);
+			for (int col = c->window_size.w; col > 0; col--)
+				_mish_send_queue(c, MISH_H_RULE);
+			_mish_send_queue(c, "\033[K");
+			/*
+			 * When parked in the scrollback (Page Up/Home etc), show
+			 * the position at the right hand side of the rule, e.g.
+			 * "1234 / 12233"; it disappears once back at the bottom
+			 * (END key) as the whole rule is repainted anyway.
+			 */
+			{
+				int top, total;
+				if (_mish_client_scroll_info(m, c, &top, &total)) {
+					char info[32];
+					int n = snprintf(info, sizeof(info),
+							"%d / %d", top, total);
+					// one spare column on the right, never prints
+					// into the last column of the terminal
+					if (n > 0 && c->window_size.w > n + 1)
+						_mish_send_queue_fmt(c, "\033[%d;%dH%s",
+								c->window_size.h - 1,
+								c->window_size.w - n, info);
+				}
+			}
+			/*
+			 * The prompt row, last line of the screen; everything is
+			 * absolute positioning, nothing here may emit a LF as the
+			 * cursor being past the bottom would scroll the display.
+			 */
 			_mish_send_queue_fmt(c,
-				//	"_" // draw a fake cursor and end of scrolling text
-					"\033[%d;1H" 	/* reposition the cursor to prompt area */
+					"\033[%d;1H" 	/* prompt row */
 					"%s" 			// print prompt
 					"\033[J"		// Clear to end of screen
 					"\033[4h",		// Set insert mode
-					c->window_size.h - c->footer_height + 1, c->prompt);
+					c->window_size.h, c->prompt);
 			if (c->cmd && c->cmd->len) {
-				_mish_send_queue_fmt(c, "%s", c->cmd->line);
-				/* if cursor is inside the line, move it back */
-				if (c->cmd->len > c->cmd->done)
-					_mish_send_queue_fmt(c, "\033[%dD",
-							c->cmd->len - c->cmd->done);
+				/* the visible horizontal "window" of the command */
+				_mish_send_queue_fmt(c, "%.*s",
+						_mish_client_cmd_vis(c),
+						c->cmd->line + c->cmd_left);
 			}
+			/* cursor at its absolute position on the prompt row */
+			_mish_send_queue_fmt(c, "\033[%d;%dH",
+					c->window_size.h,
+					1 + c->prompt_gc +
+						(c->cmd ? c->cmd->done - c->cmd_left : 0));
 		}
 		/*
 		 * Now, flush everything we had from the last iteration (inc prompt)
@@ -265,11 +302,8 @@ redraw:
 		 */
 		size_t screen_worth = (c->window_size.h * c->window_size.w) / 1;
 		do {
-			if (c->sending->err)
-				_mish_send_queue(c, MISH_COLOR_RED);
+			_mish_send_queue_pen(c, c->sending);
 			_mish_send_queue_line(c, c->sending);
-			if (c->sending->err)
-				_mish_send_queue(c, "\033[m");
 			// if we reach the bottom mark, stop
 			c->sending = c->sending == c->bottom ?
 					NULL : TAILQ_NEXT(c->sending, self);
@@ -280,8 +314,9 @@ redraw:
 		// TODO: Update cursor V pos handling line wrap
 		if (!c->sending)
 			c->current_vpos = c->window_size.h - c->footer_height;
-		/* Restore the cursor to the prompt area */
-		_mish_send_queue(c, "\033[u");
+		/* Restore the pen (a line may have left it colored) and the cursor
+		 * back to the prompt area */
+		_mish_send_queue(c, MISH_COLOR_RESET "\033[u");
 	} while(1);
 finish:
 	pt_end(c->cr.state);
@@ -323,10 +358,13 @@ _mish_client_dumb_cr(
 			// if we reach the bottom mark, stop
 			c->sending = c->sending == c->bottom ?
 					NULL : TAILQ_NEXT(c->sending, self);
+			
+			// Flush periodically to avoid huge memory vectors
+			if (c->output.count >= 32 || !c->sending) {
+				while (_mish_send_flush(m, c))
+					pt_yield(c->cr.state);
+			}
 		} while (c->sending);
-
-		while (_mish_send_flush(m, c))
-			pt_yield(c->cr.state);
 	} while(1);
 
 	pt_end(c->cr.state);

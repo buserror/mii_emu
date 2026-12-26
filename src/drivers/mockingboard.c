@@ -554,7 +554,7 @@ _ay3_queue_event( //
 	return (0x80000000 | ((uint16_t)psg->reg_latch << 8) | value);
 }
 
-uint
+static mb_clocks_t
 _ay3_render( //
 	mb_ay_t	   *psg,
 	mb_clocks_t duration,
@@ -572,13 +572,12 @@ _ay3_render( //
 	float		render_t;
 	uint32_t	queue_index = 0;
 	float		sample[3];
-	float		current;
 	float		acc;
 	float		noise;
 	uint		envelope;
 
-printf("ay3_render: duration=%d, channel=%d, out_limit=%d, samples_per_frame=%d, samples_per_second=%d\n", duration, channel, out_limit, samples_per_frame, samples_per_second);
-printf("render_window_secs=%f, sample_dt=%f, render_dt=%d\n", render_window_secs, sample_dt, render_dt);
+// printf("ay3_render: duration=%d, channel=%d, out_limit=%d, samples_per_frame=%d, samples_per_second=%d\n", duration, channel, out_limit, samples_per_frame, samples_per_second);
+// printf("render_window_secs=%f, sample_dt=%f, render_dt=%d\n", render_window_secs, sample_dt, render_dt);
 	//  TODO: we can just persist tone_period + half_tone_period  instead of
 	//        frequency and trim back and forth calculations in _ay3_tone_setup
 	for (render_t = 0.0f; render_t < render_window_secs && sample_count < out_limit;
@@ -598,14 +597,14 @@ printf("render_window_secs=%f, sample_dt=%f, render_dt=%d\n", render_window_secs
 		sample[0] = _ay3_amp_modify(psg, 0, sample[0], envelope, sample_dt);
 		sample[1] = _ay3_amp_modify(psg, 1, sample[1], envelope, sample_dt);
 		sample[2] = _ay3_amp_modify(psg, 2, sample[2], envelope, sample_dt);
-		current = out[channel];
+
 		acc = (sample[0] + sample[1] + sample[2]) * 0.166667f;
-		current = out[channel] + acc;
-		if (current > 0.75f)
-			current = 0.75f;
-		else if (current < -0.75f)
-			current = -0.75;
-		out[channel] = current;
+
+		if (acc > 0.75f)
+			acc = 0.75f;
+		else if (acc < -0.75f)
+			acc = -0.75;
+		out[channel] = acc;
 
 		render_ts += render_dt;
 		sample_count++;
@@ -619,7 +618,7 @@ printf("render_window_secs=%f, sample_dt=%f, render_dt=%d\n", render_window_secs
 
 	//  TODO: consume events until end of time window
 	psg->queue_tail = 0;
-	return sample_count;
+	return render_ts;
 }
 
 static uint8_t
@@ -735,8 +734,10 @@ _ay3_update( //
 	uint8_t	   *bus_control,
 	mb_clocks_t render_slice_dt)
 {
+/*
 	uint8_t	 bc1 = *bus_control & 0x1;
 	uint8_t	 bdir = *bus_control & 0x2;
+*/
 	uint8_t	 reset_b = *bus_control & 0x4;
 	uint32_t queue_event = 0;
 	if (*bus_control == psg->bus_control) {
@@ -988,7 +989,7 @@ mb_io_sync( //
 	board->sync_time_budget += dt_clocks;
 
 //printf("mb_io_sync: dt_clocks=%d, sync_time_budget=%d\n", dt_clocks, board->sync_time_budget);
-	while (board->sync_time_budget > clock->ref_step) {
+	while (board->sync_time_budget >= clock->ref_step) {
 		_via_update_state(
 			&board->via[0], &board->via_ay3_bus[0], &board->via_ay3_bus_control[0]);
 		_ay3_update(&board->ay3[0],
@@ -1190,7 +1191,7 @@ mb_ay3_render( //
 	uint		 samples_per_frame,
 	uint		 samples_per_second)
 {
-	uint  lcount = _ay3_render( //
+	mb_clocks_t consumed = _ay3_render( //
 		 &mb->ay3[0],
 		 mb->ay3_render_slice_duration,
 		 0,
@@ -1198,7 +1199,7 @@ mb_ay3_render( //
 		 sample_limit,
 		 samples_per_frame,
 		 samples_per_second);
-	uint  rcount = _ay3_render( //
+	_ay3_render( //
 		 &mb->ay3[1],
 		 mb->ay3_render_slice_duration,
 		 1,
@@ -1206,15 +1207,13 @@ mb_ay3_render( //
 		 sample_limit,
 		 samples_per_frame,
 		 samples_per_second);
-	if (lcount < rcount) {
-		for (; lcount < rcount; ++lcount) {
-			samples_out[lcount << 1] = 0.0f;
-		}
-	} else {
-		for (; rcount < lcount; ++rcount) {
-			samples_out[(rcount << 1) + 1] = 0.0f;
-		}
-	}
-	mb->ay3_render_slice_duration = 0;
+
+	uint rcount = (consumed + mb_clocks_step_from_ns(1e9f / samples_per_second / 2)) /
+				   mb_clocks_step_from_ns(1e9f / samples_per_second);
+
+	if (consumed > mb->ay3_render_slice_duration)
+		mb->ay3_render_slice_duration = 0;
+	else
+		mb->ay3_render_slice_duration -= consumed;
 	return rcount;
 }

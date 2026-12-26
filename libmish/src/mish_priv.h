@@ -19,6 +19,7 @@
 #include "mish_priv_line.h"
 
 struct mish_t;
+struct mish_input_t;
 
 /*
  * The process_char callback of mish_input_t returns one of these.
@@ -28,6 +29,49 @@ enum {
 	MISH_IN_STORE, 		// store current character in input buffer
 	MISH_IN_SPLIT, 		// store current line, add it to backlog
 };
+
+/*
+ * The 'pen' is the set of SGR text attributes the terminal was left with.
+ * mish can draw any backlog line at any time (scrollback, resize, new
+ * client) so it can't rely on the terminal's pen to still be what it was
+ * when the line got printed; instead each line is stamped with the pen it
+ * was printed with, see mish_pen.c.
+ * Colors are stored as the xterm-256 palette index plus one, so 0 can mean
+ * 'the terminal default'. Truecolor isn't tracked (it is still stored
+ * verbatim in the line that sets it).
+ */
+#define MISH_PEN_DEFAULT	0
+#define MISH_PEN_COLOR_BASE	1
+#define MISH_PEN_COLOR_INDEX(_c)	((_c) - MISH_PEN_COLOR_BASE)
+
+typedef struct mish_pen_t {
+	uint8_t		flags;		// a bit of MISH_PEN_*
+	uint16_t	fg, bg;		// 0 = default, else palette index + 1
+} mish_pen_t, *mish_pen_p;
+
+void
+_mish_pen_clear(
+		mish_pen_p p);
+void
+_mish_pen_sgr(
+		mish_pen_p p,
+		const int *params,
+		int count);
+int
+_mish_console_process_char(
+		struct mish_t *m,
+		struct mish_input_t *in,
+		uint8_t ch);
+/*! stamp a line with the pen it was printed with */
+static inline void
+_mish_pen_stamp(
+		mish_pen_p p,
+		mish_line_p l)
+{
+	l->pen_flags = p->flags;
+	l->pen_fg = p->fg;
+	l->pen_bg = p->bg;
+}
 
 #define MISH_CMD_KIND 			('m' << 24 | 'i' << 16 | 's' << 8 | 'h')
 #define MISH_CLIENT_CMD_KIND  	('c' << 24 | 'l' << 16 | 'i' << 8 | 'e')
@@ -46,6 +90,11 @@ typedef struct mish_input_t {
 			struct mish_t *m,
 			struct mish_input_t *i,
 			uint8_t ch);
+	struct {
+		mish_vt_sequence_t	seq;	// escape sequence being decoded
+		mish_pen_t		now;	// pen state, as parsed so far
+		mish_pen_t		line_start;	// ... when the current line started
+	}				pen;
 	void * 			refcon;	// reference constant, for the callbacks
 	int 			fd;
 	mish_line_p		line;
@@ -127,12 +176,32 @@ typedef struct mish_client_t {
 	 * backlog to make this client 'history'
 	 */
 	mish_line_p		cmd;
+	/*
+	 * Horizontal "single line window" into the command line: byte
+	 * offset of the first visible character, so a command longer than
+	 * the screen can never make the prompt area wrap (and scroll the
+	 * whole display).
+	 */
+	int				cmd_left;
 
 	struct {
 		int w, h;	} window_size; // valid if MISH_CLIENT_HAS_WINDOW_SIZE
 	struct {
 		int x, y;	} cursor_pos; // valid if MISH_CLIENT_HAS_CURSOR_POS
 } mish_client_t, *mish_client_p;
+
+/*
+ * Width in columns available for the command line on the prompt row,
+ * it leaves one spare column on the right edge so the terminal can
+ * never auto-wrap the last line (which would scroll the whole display).
+ */
+static inline int
+_mish_client_cmd_vis(
+		mish_client_p c)
+{
+	int vis = c->window_size.w - c->prompt_gc - 1;
+	return vis > 0 ? vis : 1;
+}
 
 // supplement the public ones from mish.h
 enum {
@@ -142,6 +211,10 @@ enum {
 	// request to clear the backlog
 	MISH_CLEAR_BACKLOG	= (1 << 29),
 };
+
+/* default maximum number of lines kept in the backlog, can be
+ * changed at runtime with 'mish backlog max <n>' (0 = unlimited) */
+#define MISH_BACKLOG_MAX_LINES 10000
 
 typedef struct mish_t {
 	uint32_t		flags;
@@ -206,6 +279,12 @@ void
 _mish_send_queue_line(
 		mish_client_p c,
 		mish_line_p line );
+/*! Queue the SGR sequence that sets the terminal's pen back to what the
+ *  line was printed with (starts with a full reset) */
+void
+_mish_send_queue_pen(
+		mish_client_p c,
+		mish_line_p line );
 
 //! Parse current input buffer fro VT sequences, like keys.
 int
@@ -213,6 +292,15 @@ _mish_client_vt_parse_input(
 		struct mish_t *m,
 		struct mish_input_t *in,
 		uint8_t ich);
+/*! Scrollback position for the status line, fills 'top' (1 based number of
+ *  the topmost visible line) and 'total' (backlog size); returns 0 when the
+ *  client is live at the bottom and nothing should be displayed. */
+int
+_mish_client_scroll_info(
+		struct mish_t *m,
+		mish_client_p c,
+		int *top,
+		int *total);
 
 /*
  * This is the main interactive client coroutine. This one is interesting.
@@ -284,7 +372,12 @@ _mish_cmd_runner_thread(
  * https://en.wikipedia.org/wiki/ANSI_escape_code#Terminal_output_sequences
  */
 #define MISH_COLOR_RED 		"\033[38;5;125m"
+// stringify a macro's value, e.g. for help texts
+#define MISH_STR(x) 		#x
+#define MISH_XSTR(x) 		MISH_STR(x)
 #define MISH_COLOR_GREEN 	"\033[38;5;28m"
 #define MISH_COLOR_RESET 	"\033[0m"
+//! U+2500 box drawings light horizontal, for the status line
+#define MISH_H_RULE			"\xe2\x94\x80"
 
 #endif /* LIBMISH_SRC_MISH_PRIV_H_ */

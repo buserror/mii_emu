@@ -42,6 +42,11 @@ mii_cpu_init(
 		s.addr = _addr; s.data = _val; s.w = 1; cpu->cycle++; \
 		s = cpu->access(cpu, s); \
 	}
+#define _mii_cpu_tick(_cpu) { \
+		mii_cpu_state_t _s = { .addr = cpu->PC, .w = 0 }; \
+		_cpu->cycle++; \
+		_s = _cpu->access(_cpu, _s); \
+	}
 #else
 #define _FETCH(_val) { \
 		s.addr = _val; s.w = 0; cpu->cycle++; \
@@ -50,6 +55,10 @@ mii_cpu_init(
 #define _STORE(_addr, _val) { \
 		s.addr = _addr; s.data = _val; s.w = 1; cpu->cycle++; \
 		pt_yield(cpu->state); \
+	}
+#define _mii_cpu_tick(_cpu) { \
+		_cpu->cycle++; \
+		pt_yield(_cpu->state); \
 	}
 #endif
 
@@ -145,12 +154,15 @@ next_instruction:
 		case ZP_REL: // $(xx)
 			_FETCH(cpu->PC++);		cpu->_P = s.data;
 			break;
-		case ZP_X: // $xx,X
+		case ZP_X:	// $xx,X
 			_FETCH(cpu->PC++);		cpu->_P = (s.data + cpu->X) & 0xff;
+			_mii_cpu_tick(cpu);
 			break;
 		case ZP_Y:	// $xx,Y
 			_FETCH(cpu->PC++);		cpu->_P = (s.data + cpu->Y) & 0xff;
+			_mii_cpu_tick(cpu);
 			break;
+
 		case ABS: {	// $xxxx
 			_FETCH(cpu->PC++);		cpu->_P = s.data;
 			_FETCH(cpu->PC++);		cpu->_P |= s.data << 8;
@@ -158,40 +170,42 @@ next_instruction:
 		case ABS_X: { // $xxxx,X
 			_FETCH(cpu->PC++);		cpu->_P = s.data;
 			_FETCH(cpu->PC++);		cpu->_P |= s.data << 8;
-			/*
-			 * this seems to be only used by a2audit, ever, which is bloody
-			 * annoying, so we just fake it to pass the test
-			 */
-			if (cpu->IR == 0xfe && cpu->X == 0 && cpu->_P == 0xc083) {
-			//	printf("Fooling a2audit\n");
-				_FETCH(cpu->_P);	// false read
-			}
+			uint16_t base = cpu->_P;
 			cpu->_P += cpu->X;
-			if ((cpu->_P & 0xff00) != (s.data << 8)) {
-				_FETCH(cpu->PC); // false read
+			/*
+			 * STA abs,x and RMW instructions always take the extra cycle.
+			 * LDA abs,x only takes it if a page boundary is crossed.
+			 */
+			if (d.w || (cpu->_P & 0xff00) != (base & 0xff00)) {
+				_FETCH((base & 0xff00) | (cpu->_P & 0xff)); // dummy read
 			}
 		}	break;
 		case ABS_Y: { // $xxxx,Y
 			_FETCH(cpu->PC++);		cpu->_P = s.data;
 			_FETCH(cpu->PC++);		cpu->_P |= s.data << 8;
+			uint16_t base = cpu->_P;
 			cpu->_P += cpu->Y;
-			if ((cpu->_P & 0xff00) != (s.data << 8)) {
-				_FETCH(cpu->PC); // false read
+			if (d.w || (cpu->_P & 0xff00) != (base & 0xff00)) {
+				_FETCH((base & 0xff00) | (cpu->_P & 0xff)); // dummy read
 			}
 		}	break;
 		case IND_X: { // ($xx,X)
 			_FETCH(cpu->PC++);		cpu->_D = s.data;
-			cpu->_D += cpu->X;
-			_FETCH(cpu->_D & 0xff);	cpu->_P = s.data;
-			cpu->_D++;
-			_FETCH(cpu->_D & 0xff);	cpu->_P |= s.data << 8;
+			_mii_cpu_tick(cpu);		// internal add
+			cpu->_D = (cpu->_D + cpu->X) & 0xff;
+			_FETCH(cpu->_D);	cpu->_P = s.data;
+			_FETCH((cpu->_D + 1) & 0xff);	cpu->_P |= s.data << 8;
 		}	break;
 		case IND_Y: { // ($xx),Y
 			_FETCH(cpu->PC++);		cpu->_D = s.data;
 			_FETCH(cpu->_D);		cpu->_P = s.data;
 			_FETCH((cpu->_D + 1) & 0xff);
 			cpu->_P |= s.data << 8;
+			uint16_t base = cpu->_P;
 			cpu->_P += cpu->Y;
+			if (d.w || (cpu->_P & 0xff00) != (base & 0xff00)) {
+				_FETCH((base & 0xff00) | (cpu->_P & 0xff)); // dummy read
+			}
 		}	break;
 		case IND: {	// ($xxxx)
 			_FETCH(cpu->PC++); 		cpu->_D = s.data;
@@ -615,7 +629,7 @@ next_instruction:
 		case 0x85: case 0x95: case 0x8D: case 0x9D:
 		case 0x99: case 0x81: case 0x91: case 0x92:
 		{ // STA
-			cpu->_D = cpu->A;cpu->cycle++;
+			cpu->_D = cpu->A;
 		}	break;
 		case 0x86: case 0x96: case 0x8E:
 		{ // STX

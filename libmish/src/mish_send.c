@@ -13,7 +13,6 @@
 #include <string.h>
 #include <errno.h>
 #include "mish_priv.h"
-#include "mish_priv_line.h"
 
 /*
  * We arrive here with an array of iovec buffers already prepared by
@@ -106,6 +105,15 @@ done:
 			c->output.sqb->done = 0;
 			c->output.sqb->len = 0;
 		}
+		/*
+		 * Input bytes that arrived while the output was flushing were
+		 * 'stored' by process_char; now that nothing is in flight
+		 * anymore, process them right away, they may not ever be
+		 * followed by another input byte.
+		 */
+		if (c->input.process_char && c->input.line
+				&& c->input.line->done)
+			c->input.process_char(m, &c->input, 0);
 		/* if nothing else is ready to send, clear us from the select loop */
 		if (!c->sending)
 			FD_CLR(c->output.fd, &m->select.write);
@@ -125,9 +133,14 @@ _mish_send_prep(
 		fprintf(stderr, "%s problem\n", __func__);
 		abort();
 	}
+	/*
+	 * MISH_MAX_LINE_SIZE is a hard limit (the line size field is 16 bits).
+	 * Returning NULL here makes callers drop that particular chunk instead
+	 * of writing past the end of the sequence buffer.
+	 */
+	if (_mish_line_reserve(&c->output.sqb, l + 1))
+		return NULL;
 	c->output.total += l;
-	/* allocate enough in the character buffer */
-	_mish_line_reserve(&c->output.sqb, l + 1);
 	/* allocate enough in the vector buffer */
 	if (c->output.count == c->output.size) {
 		c->output.size += 8;
@@ -160,6 +173,8 @@ _mish_send_queue(
 {
 	int l = strlen(b);
 	char *d = _mish_send_prep(c, l);
+	if (!d)
+		return;
 
 	strcpy(d, b);
 }
@@ -177,9 +192,51 @@ _mish_send_queue_fmt(
 	int l = vsnprintf(NULL, 0, fmt, ap);
 	va_end(ap);
 	char *d = _mish_send_prep(c, l);
+	if (!d)
+		return;
 	va_start(ap, fmt);
 	vsnprintf(d, l + 1, fmt, ap);
 	va_end(ap);
+}
+
+/*
+ * Queue the 'pen' a line was printed with. It always starts with a reset,
+ * so lines drawn one after the other can't leak their attributes to the
+ * next one, and a line drawn out of context (scrollback) still looks the
+ * same as when it was streamed.
+ */
+void
+_mish_send_queue_pen(
+		mish_client_p c,
+		mish_line_p line )
+{
+	static const struct {
+		uint8_t	bit;
+		uint8_t sgr;
+	} _flags[] = {
+		{ MISH_PEN_BOLD, 1 },
+		{ MISH_PEN_FAINT, 2 },
+		{ MISH_PEN_ITALIC, 3 },
+		{ MISH_PEN_UNDERLINE, 4 },
+		{ MISH_PEN_BLINK, 5 },
+		{ MISH_PEN_REVERSE, 7 },
+		{ MISH_PEN_INVISIBLE, 8 },
+		{ MISH_PEN_CROSSED, 9 },
+	};
+	// stderr is forced red, whatever the program painted it with
+	if (line->err)
+		return _mish_send_queue(c, MISH_COLOR_RESET MISH_COLOR_RED);
+
+	_mish_send_queue(c, MISH_COLOR_RESET);
+	for (unsigned i = 0; i < sizeof(_flags)/sizeof(_flags[0]); i++)
+		if (line->pen_flags & _flags[i].bit)
+			_mish_send_queue_fmt(c, "\033[%dm", _flags[i].sgr);
+	if (line->pen_fg)
+		_mish_send_queue_fmt(c, "\033[38;5;%dm",
+				MISH_PEN_COLOR_INDEX(line->pen_fg));
+	if (line->pen_bg)
+		_mish_send_queue_fmt(c, "\033[48;5;%dm",
+				MISH_PEN_COLOR_INDEX(line->pen_bg));
 }
 
 void

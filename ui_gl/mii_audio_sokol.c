@@ -17,6 +17,7 @@
 
 #include <fcntl.h>
 
+#include "mii_audio_sokol.h"
 
 #define SOKOL
 
@@ -114,16 +115,18 @@ _sokol_stream_cb(
 			 * available, as we'll be padding the end of the frame with
 			 * the last sample we read, which is a lot less noticeable.
 			 */
-			if ((s->last_read == 0 && avail >= num_samples) ||
+			if ((s->last_read == 0 && avail >= 1) ||
 						((s->last_read > 0 && avail > 0))) {
 				dst = mii_audio_frame_read_count(f, avail, inter);
 				count += dst;
-				_mix_sample_buffer(s->vol_multiplier, dst, inter, buffer);
+				_mix_sample_buffer(s->vol_multiplier * sink->vol_multiplier, 
+							dst, inter, buffer);
 				s->last_read = dst;
 			} else
 				s->last_read = 0;
 		}
 	}
+	mii_audio_reverb_process(&sink->reverb, buffer, num_samples);
 }
 #ifdef MINIAUDIO
 static void
@@ -203,7 +206,7 @@ static const struct mii_audio_driver_t mii_audio_driver = {
 };
 
 void
-mii_sokol_audio_init(
+mii_audio_sokol_init(
 		mii_t *mii)
 {
 	mii_audio_sink_t *sink = &mii->audio;

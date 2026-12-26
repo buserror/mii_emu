@@ -7,18 +7,83 @@
  */
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "mish_priv.h"
 #include "mish_priv_cmd.h"
-#include "mish.h"
 
 /*
  * Don't assume this handles every key combination in the world, it doesn't,
  * it handles mostly the one I use most from bash!
+ * The arrow keys work too (CSI and application/SS3 form), as well as
+ * DEL and CTRL-D to delete the char at the cursor.
  * You like VI syntax, saaaaad story :-)
  */
+/*
+ * Maintain the horizontal window [cmd_left, cmd_left + vis) of the command
+ * line so the cursor stays visible on the (single line) prompt row;
+ * returns 1 when the window moved, meaning the prompt needs a redraw.
+ */
+static int
+_mish_client_win_keep(
+		mish_client_p c)
+{
+	if (!c->cmd) {
+		c->cmd_left = 0;
+		return 0;
+	}
+	int vis = _mish_client_cmd_vis(c);
+	int moved = 0;
+	if (c->cmd_left > c->cmd->len) {	// text before the window vanished
+		c->cmd_left = c->cmd->len;
+		moved = 1;
+	}
+	if (c->cmd->done < c->cmd_left) {	// cursor out of the left edge
+		c->cmd_left = c->cmd->done;
+		moved = 1;
+	} 	else if (c->cmd->done - c->cmd_left >= vis) {	// out of the right edge
+		c->cmd_left = c->cmd->done - vis + 1;
+		if (c->cmd_left < 0)
+			c->cmd_left = 0;
+		moved = 1;
+	}
+	return moved;
+}
+
+/*
+ * Scroll position for the status line: when the client is parked in the
+ * backlog (not live scrolling), 'top' gets the number of the topmost line
+ * of the view and 'total' the number of lines in the backlog (both
+ * relative to the current backlog content, like 'less' does).
+ * Returns 0 when nothing should be displayed (live at the bottom).
+ */
+int
+_mish_client_scroll_info(
+		mish_p m,
+		mish_client_p c,
+		int *top,
+		int *total)
+{
+	if ((c->flags & MISH_CLIENT_SCROLLING) || !c->bottom)
+		return 0;
+	/* position (1 based) of the bottom line of the view */
+	int pos = 0;
+	mish_line_p l;
+	TAILQ_FOREACH(l, &m->backlog.log, self) {
+		pos++;
+		if (l == c->bottom)
+			break;
+	}
+	if (!l)		// view bottom is not (anymore) in the backlog
+		return 0;
+	int view = c->window_size.h - c->footer_height;
+	*top = pos - view + 1;
+	if (*top < 1)
+		*top = 1;
+	*total = (int)m->backlog.size;
+	return 1;
+}
+
 //! Parse current input buffer
 int
 _mish_client_vt_parse_input(
@@ -37,8 +102,11 @@ _mish_client_vt_parse_input(
 	if (c->output.sqb->done)
 		return MISH_IN_STORE;
 	// now flush what was stored, plus the one we just received
-	for (int i = 0; i <= in->line->done; i++) {
-		uint8_t ch = i == in->line->done ? ich : in->line->line[i];
+	// ('ich' is zero when called to drain the stored bytes only, see
+	// _mish_send_flush(), so a stored sequence is never left pending)
+	int count = in->line->done + (ich ? 1 : 0);
+	for (int i = 0; i < count; i++) {
+		uint8_t ch = i < in->line->done ? in->line->line[i] : ich;
 
 		if (in->is_telnet) {
 			if (_mish_telnet_parse(c, ch))
@@ -50,6 +118,7 @@ _mish_client_vt_parse_input(
 		if (!c->cmd) {
 			_mish_line_reserve(&c->cmd, 4);
 			TAILQ_INSERT_TAIL(&in->backlog, c->cmd, self);
+			c->cmd_left = 0;
 		} else {
 			/*
 			 * we need to detach the element if we're going to resize it,
@@ -72,6 +141,8 @@ _mish_client_vt_parse_input(
 					goto kb_home;
 				else if (c->vts.p[0] == 4)	// GNU screen END seq
 					goto kb_end;
+				else if (c->vts.p[0] == 3)	// DEL: forward delete
+					goto kb_delete;
 				if (c->vts.p[0] == 5) { // Page UP
 					for (int i = 0; i < c->window_size.h - 3 && cursor; i++)
 						cursor = TAILQ_PREV(cursor, mish_line_queue_t, self);
@@ -111,16 +182,26 @@ kb_end:
 				c->cursor_pos.y = c->vts.p[0];
 				c->cursor_pos.x = c->vts.p[1];
 				break;
-			case MISH_VT_SEQ(RAW, 16): {		// CTRL-P	Prev history
+			case MISH_VT_SEQ(CSI, 'A'):		// UP arrow
+			case MISH_VT_SEQ(SS3, 'A'):
+			case MISH_VT_SEQ(RAW, 16): {	// CTRL-P	Prev history
 				if (TAILQ_FIRST(&in->backlog) != c->cmd) {
 					c->flags |= MISH_CLIENT_UPDATE_PROMPT;
 					c->cmd = TAILQ_PREV(c->cmd, mish_line_queue_t, self);
+					// cursor at the end of the recalled line; the
+					// window keeper below slides it to show the tail
+					c->cmd->done = c->cmd->len;
+					c->cmd_left = 0;
 				}
 			}	break;
+			case MISH_VT_SEQ(CSI, 'B'):		// DOWN arrow
+			case MISH_VT_SEQ(SS3, 'B'):
 			case MISH_VT_SEQ(RAW, 14): 		// CTRL-N 	Next history
 				if (TAILQ_LAST(&in->backlog, mish_line_queue_t) != c->cmd) {
 					c->flags |= MISH_CLIENT_UPDATE_PROMPT;
 					c->cmd = TAILQ_NEXT(c->cmd, self);
+					c->cmd->done = c->cmd->len;
+					c->cmd_left = 0;
 				}
 				break;
 			case MISH_VT_SEQ(RAW, 1): 		// CTRL-A	Start of line
@@ -136,18 +217,26 @@ kb_end:
 					c->cmd->done = c->cmd->len;
 				}
 				break;
+			case MISH_VT_SEQ(CSI, 'D'):		// LEFT arrow
+			case MISH_VT_SEQ(SS3, 'D'):
 			case MISH_VT_SEQ(RAW, 2): 		// CTRL-B	Prev char
 				if (c->cmd->done) {
 					c->cmd->done--;
 					_mish_send_queue_fmt(c, "\033[%dD", 1);
 				}
 				break;
+			case MISH_VT_SEQ(CSI, 'C'):		// RIGHT arrow
+			case MISH_VT_SEQ(SS3, 'C'):
 			case MISH_VT_SEQ(RAW, 6): 		// CTRL-F	Next Char
 				if (c->cmd->done < c->cmd->len) {
 					c->cmd->done++;
 					_mish_send_queue_fmt(c, "\033[%dC", 1);
 				}
 				break;
+			case MISH_VT_SEQ(SS3, 'H'):		// app-cursor-mode HOME
+				goto kb_home;
+			case MISH_VT_SEQ(SS3, 'F'):		// app-cursor-mode END
+				goto kb_end;
 			case MISH_VT_SEQ(RAW, 23): {		// CTRL-W Delete prev word
 				int old_pos = c->cmd->done;
 				while (c->cmd->done && c->cmd->line[c->cmd->done-1] == ' ')
@@ -177,6 +266,17 @@ kb_end:
 					_mish_send_queue(c, "\x8\033[P");
 				}
 				break;
+			case MISH_VT_SEQ(RAW, 4): {		// CTRL-D 	Forward delete
+kb_delete:
+				if (c->cmd->done < c->cmd->len) {
+					memmove(c->cmd->line + c->cmd->done,
+							c->cmd->line + c->cmd->done + 1,
+							c->cmd->len - c->cmd->done);
+					c->cmd->len--;
+					// Delete (1) Character at cursor
+					_mish_send_queue(c, "\033[P");
+				}
+			}	break;
 			case MISH_VT_SEQ(RAW, 11): 		// CTRL-K	Kill rest of line
 				c->cmd->len = c->cmd->done;
 				c->cmd->line[c->cmd->len] = 0;
@@ -200,6 +300,7 @@ kb_end:
 				if (mish_cmd_call(c->cmd->line, c) == 1)
 					c->flags |= MISH_CLIENT_HAS_CMD;
 				c->cmd = NULL;	// new one
+				c->cmd_left = 0;
 				{	// reuse the last empty one
 					mish_line_p last = TAILQ_LAST(&in->backlog, mish_line_queue_t);
 					if (last && last->len == 0)
@@ -218,7 +319,9 @@ kb_end:
 				}
 				break;
 		}
-		if (c->vts.glyph && c->vts.glyph >= ' ' && c->vts.glyph < 0x7f) {
+		int inserted = c->vts.glyph && c->vts.glyph >= ' ' &&
+				c->vts.glyph < 0x7f;
+		if (inserted) {
 			memmove(c->cmd->line + c->cmd->done + 1,
 					c->cmd->line + c->cmd->done,
 					c->cmd->len - c->cmd->done);
@@ -226,11 +329,30 @@ kb_end:
 			c->cmd->done++;
 			c->cmd->len++;
 			c->cmd->line[c->cmd->len] = 0;
-			// no need to explicitly insert, terminal should already be setup
-			_mish_send_queue_fmt(c, "%lc", c->vts.glyph);
+		}
+		/*
+		 * The prompt row displays the horizontal window [cmd_left,
+		 * cmd_left+vis) of the command line. The terminal may only
+		 * echo the inserted character itself when the whole line still
+		 * fits the window (insert mode shifts the visible tail right);
+		 * anything else goes through an absolute-positioned prompt
+		 * redraw, which is what guarantees that no keystroke can ever
+		 * reach the last column, auto-wrap, and scroll the display.
+		 */
+		{
+			int vis = _mish_client_cmd_vis(c);
+			if (_mish_client_win_keep(c) ||
+					(inserted && c->cmd->len - c->cmd_left >= vis))
+				c->flags |= MISH_CLIENT_UPDATE_PROMPT;
+			else if (inserted)
+				// no need to explicitly insert, terminal should already
+				// be setup
+				_mish_send_queue_fmt(c, "%lc", c->vts.glyph);
 		}
 	}
-	// remove any buffered input.
-	in->line->len = 0;
+	// all the stored bytes and the new one have been processed, the
+	// buffer is empty again (the reader stores at 'done', both must go
+	// to zero or the flushed bytes would be re-processed next time)
+	in->line->len = in->line->done = 0;
 	return MISH_IN_SKIP;
 }

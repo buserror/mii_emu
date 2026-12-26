@@ -35,6 +35,17 @@
 #ifndef _SYS_QUEUE_H_
 #define	_SYS_QUEUE_H_
 
+#include <stddef.h>
+
+/*
+ * glibc's <sys/queue.h> provides this; define it here so bsd_queue.h is
+ * self-contained (musl does not ship either header).
+ */
+#ifndef __containerof
+#define	__containerof(ptr, type, member)				\
+	((type *)((char *)(ptr) - offsetof(type, member)))
+#endif
+
 //#include <sys/cdefs.h>
 
 /*

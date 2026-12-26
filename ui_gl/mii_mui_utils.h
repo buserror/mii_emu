@@ -1,3 +1,10 @@
+/*
+ * mui_mui_utils.h
+ *
+ * Copyright (C) 2024 Michel Pollet <buserror@gmail.com>
+ *
+ * SPDX-License-Identifier: MIT
+ */
 
 #pragma once
 
@@ -13,6 +20,11 @@ typedef struct mii_mui_file_select_t {
 	mui_control_t *			warning;
 } mii_mui_file_select_t;
 
+/*
+ * This is a group box with an icon and a label
+ * Plus an optional checkbox below, and a button to the right
+ * This is used for selecting floppies, devices etc
+ */
 int
 mii_mui_fileselect_widget( //
 		mii_mui_file_select_t *out,

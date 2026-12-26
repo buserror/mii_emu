@@ -10,13 +10,35 @@
 
 #include <mui/mui_types.h>
 #include <mui/mui_drawable.h>
+#include "stb_ttc.h"
+
+typedef struct mui_ttf_t {
+	char * 						name;
+	void * 						font_data;
+	uint		 				font_size;
+	TAILQ_ENTRY(mui_ttf_t) 		self;
+} mui_ttf_t;
+
+typedef struct mui_font_alias_t {
+	char * 						alias;
+	char * 						target;
+	TAILQ_ENTRY(mui_font_alias_t) self;
+} mui_font_alias_t;
+
+enum {
+	MUI_FONT_DEFAULT			= (1 << 0),	// Default font
+};
 
 typedef struct mui_font_t {
 	// this MUST be first
 	mui_drawable_t			 	font;	// points to ttc pixels!
 	char * 						name;	// not filename, internal name, aka 'main'
 	uint		 				size;	// in pixels
+	uint32_t 					flags;	// MUI_FONT_DEFAULT etc
+	uint32_t 					style;	// intrinsic style (MUI_TEXT_STYLE_*)
 	TAILQ_ENTRY(mui_font_t) 	self;
+
+	mui_ttf_t * 				ttf;	// underlying TTF data
 	struct stb_ttc_info  		ttc;	// internal; glyph cache/hash etc
 } mui_font_t;
 
@@ -30,10 +52,19 @@ void
 mui_font_dispose(
 		struct mui_t *	ui);
 
+#define MUI_TEXT_STYLE_MASK (\
+	MUI_TEXT_STYLE_BOLD|MUI_TEXT_STYLE_ULINE|MUI_TEXT_STYLE_NARROW|\
+	MUI_TEXT_STYLE_OUTLINE|MUI_TEXT_STYLE_ITALIC)
+#define MUI_TEXT_ALIGN_MASK (\
+	MUI_TEXT_ALIGN_LEFT|MUI_TEXT_ALIGN_CENTER|MUI_TEXT_ALIGN_RIGHT|\
+	MUI_TEXT_ALIGN_TOP|MUI_TEXT_ALIGN_MIDDLE|MUI_TEXT_ALIGN_BOTTOM|\
+	MUI_TEXT_ALIGN_FULL|MUI_TEXT_ALIGN_COMPACT)
+
 mui_font_t *
 mui_font_find(
 		struct mui_t *	ui,
-		const char *	name);
+		const char *	name,
+		uint32_t 		style);
 mui_font_t *
 mui_font_from_mem(
 		struct mui_t *	ui,
@@ -41,6 +72,11 @@ mui_font_from_mem(
 		uint		 	size,
 		const void *	font_data,
 		uint		 	font_size );
+void
+mui_font_alias_add(
+		struct mui_t *	ui,
+		const char *	alias,
+		const char *	target);
 /*
  * Draw a text string at 'where' in the drawable 'dr' with the
  * given color. This doesn't handle line wrapping, or anything,
@@ -81,7 +117,9 @@ typedef enum mui_text_e {
 	MUI_TEXT_STYLE_BOLD		= (1 << 8),	// Synthetic (ugly) bold
 	MUI_TEXT_STYLE_ULINE	= (1 << 9), // Underline
 	MUI_TEXT_STYLE_NARROW	= (1 << 10),// Synthetic narrow
-	MUI_TEXT_FLAGS_COUNT	= 11,
+	MUI_TEXT_STYLE_OUTLINE	= (1 << 11),// Synthetic outline
+	MUI_TEXT_STYLE_ITALIC	= (1 << 12),// Synthetic italic
+	MUI_TEXT_FLAGS_COUNT	= 13,
 } mui_text_e;
 
 /*

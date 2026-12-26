@@ -9,8 +9,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <errno.h>
-#include <signal.h>
-#include <unistd.h>
 #include "mish_priv.h"
 #include "mish.h"
 
@@ -74,6 +72,7 @@ _mish_capture_select(
 		 * Get any input from the original terminals, it has been split
 		 * into lines already and queue all into the main backlog.
 		 */
+		int backlog_grew = 0;
 		for (int i = 0; i < 1 + !(m->flags & MISH_CAP_NO_STDERR); i++) {
 			_mish_input_read(m, &r, &m->origin[i]);
 
@@ -84,13 +83,24 @@ _mish_capture_select(
 				TAILQ_INSERT_TAIL(&m->backlog.log, l, self);
 				m->backlog.size++;
 				m->backlog.alloc += sizeof(*l) + l->size;
+				backlog_grew = 1;
 			}
+		}
+		if (backlog_grew) {
+			/*
+			 * Clients parked in the scrollback (not live scrolling)
+			 * don't display the new lines, but their status line
+			 * position ("top / total") goes stale, repaint it.
+			 */
+			TAILQ_FOREACH(c, &m->clients, self)
+				if (!(c->flags & MISH_CLIENT_SCROLLING))
+					c->flags |= MISH_CLIENT_UPDATE_PROMPT;
 		}
 		mish_client_p safe;
 		// check if any client has input, or was closed down, and remove them
 		TAILQ_FOREACH_SAFE(c, &m->clients, self, safe) {
 			_mish_input_read(m, &r, &c->input);
-			if (c->input.fd == -1 || (c->flags & MISH_CLIENT_DELETE))
+			if ((c->input.fd == -1 && c != m->console) || (c->flags & MISH_CLIENT_DELETE))
 				mish_client_delete(m, c);
 			if (c->flags & MISH_CLIENT_HAS_CMD) {
 			//	printf("Waking up cmd_runner\n");
@@ -125,6 +135,8 @@ _mish_capture_select(
 						c->bottom = TAILQ_NEXT(l, self);
 					if (c->sending == l)
 						c->sending = TAILQ_NEXT(l, self);
+					if (!(c->flags & MISH_CLIENT_SCROLLING))
+						c->flags |= MISH_CLIENT_UPDATE_PROMPT;
 				}
 				free(l);
 				if (m->backlog.size <= max_lines)

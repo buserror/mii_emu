@@ -117,6 +117,27 @@ mui_control_dispose(
 	_mui_control_free(c);
 }
 
+void
+mui_control_set_font(
+		mui_control_t * c,
+		mui_font_t * font )
+{
+	if (!c)
+		return;
+	c->font = font;
+}
+
+struct mui_font_t *
+mui_control_get_font(
+		mui_control_t * c )
+{
+	if (!c)
+		return NULL;
+	if (c->font)
+		return c->font;
+	return mui_font_find(c->win->ui, "main", 0);
+}
+
 uint32_t
 mui_control_get_type(
 		mui_control_t * c )
@@ -305,6 +326,48 @@ mui_control_set_title(
 	mui_control_inval(c);
 }
 
+void
+mui_control_show(
+		mui_control_t * c)
+{
+	if (!c || !c->flags.hidden)
+		return;
+	if (c->cdef) {
+		bool visible = true;
+		c->cdef(c, MUI_CDEF_SET_VISIBLE, &visible);
+	}
+	c->flags.hidden = false;
+	mui_control_inval(c);
+}
+
+void
+mui_control_hide(
+		mui_control_t * c)
+{
+	if (!c || c->flags.hidden)
+		return;
+	if (c->cdef) {
+		bool visible = false;
+		c->cdef(c, MUI_CDEF_SET_VISIBLE, &visible);
+	}
+	// invalidate before hiding
+	mui_control_inval(c);
+	c->flags.hidden = true;
+}
+
+void
+mui_control_set_visible(
+		mui_control_t * c,
+		bool			visible)
+{
+	if (!c)
+		return;
+	if (visible)
+		mui_control_show(c);
+	else
+		mui_control_hide(c);
+}
+
 
 void
 mui_control_lock(
@@ -333,13 +396,13 @@ mui_control_unlock(
 		if (c->lock.ref.count > 10) {
 			c->lock.ref.count -= 10;
 		} else {	// control was disposed of
-			int delete = c->lock.ref.count < 10;
+			int to_del = c->lock.ref.count < 10;
 			// we are the last one, remove the lock
 			if (c->lock.ref.trace)
-				printf("%s: control %s unlocked delete %d\n",
-					__func__, c->title, delete);
+				printf("%s: control %s unlocked to_del %d\n",
+					__func__, c->title, to_del);
 			mui_control_deref(&c->lock);
-			if (delete) {
+			if (to_del) {
 				mui_control_dispose(c);
 				c = NULL;
 			}
@@ -414,6 +477,27 @@ mui_control_get_by_id(
 	}
 	return NULL;
 }
+
+// Find a control within a window by its index in the control list
+// Note: This iterates through the list, performance may vary.
+mui_control_t *
+mui_control_get_by_index(
+		mui_window_t * 	win,
+		int 			index )
+{
+	if (!win || index < 0)
+		return NULL;
+	mui_control_t *c = mui_controls_first(&win->controls, MUI_CONTROLS_ALL);
+	int current_index = 0;
+	while (c) {
+		if (current_index == index)
+			return c;
+		c = mui_controls_next(c, MUI_CONTROLS_ALL);
+		current_index++;
+	}
+	return NULL; // Index out of bounds
+}
+
 
 bool
 mui_control_set_focus(

@@ -15,6 +15,8 @@
 #include "mii.h"
 #include "mii_bank.h"
 #include "mii_sw.h"
+#include "mii_video.h"
+#include "mii_video_utils.h" // Include the new header
 #include "minipt.h"
 
 
@@ -57,10 +59,6 @@ enum {
 #define HI_LUMA(r,g,b) \
 		((uint8_t)(0.2126 * (r) + 0.7152 * (g) + 0.0722 * (b)))
 
-/*
- * You migth have to tweak this for performance reasons. At least on nVidia
- * cards, GL_BGRA is faster than GL_RGBA.
- */
 #define HI_RGB(_r,_g,_b) (0xff000000 | ((_b) << 16) | ((_g) << 8) | (_r))
 #define HI_C_RGB(_r,_g,_b)	(mii_color_t) \
 		(0xff000000 | ((_b) << 16) | ((_g) << 8) | (_r))
@@ -70,524 +68,6 @@ enum {
 		(_g) = ((_rgb) >> 8) & 0xff; \
 		(_b) = ((_rgb) >> 16) & 0xff; \
 	}
-
-/* this 'dims' the colors for every second line of pixels
- * This is a very very cheap filter but it works really well!
- */
-#define C_SCANLINE_MASK 0xffc0c0c0
-
-// these are more or less arbitrary orders really
-enum mii_video_color_mode_e {
-	CI_BLACK = 0,
-	CI_PURPLE, CI_GREEN, CI_BLUE, CI_ORANGE, CI_WHITE, CI_MAGENTA,
-	CI_DARKBLUE,CI_DARKGREEN,CI_GRAY1,CI_GRAY2,CI_LIGHTBLUE,
-	CI_BROWN,CI_PINK,CI_YELLOW,CI_AQUA,
-};
-typedef struct mii_palette_t {
-	const char * 	name;
-	uint32_t 		mono_color;
-	mii_color_t 	color[16];
-} mii_palette_t;
-
-static const mii_palette_t palettes[] = {
-	[0] = {
-		.name = "Color NTSC",
-		.color = {
-			[CI_BLACK] 		= HI_C_RGB(0x00,0x00,0x00),
-			[CI_PURPLE] 	= HI_C_RGB(0xff,0x44,0xfd),
-			[CI_GREEN] 		= HI_C_RGB(0x14,0xf5,0x3c),
-			[CI_BLUE] 		= HI_C_RGB(0x14,0xcf,0xfd),
-			[CI_ORANGE] 	= HI_C_RGB(0xff,0x6a,0x3c),
-			[CI_WHITE] 		= HI_C_RGB(0xff,0xff,0xff),
-			[CI_MAGENTA] 	= HI_C_RGB(0xe3,0x1e,0x60),
-			[CI_DARKBLUE] 	= HI_C_RGB(0x60,0x4e,0xbd),
-			[CI_DARKGREEN] 	= HI_C_RGB(0x00,0xa3,0x60),
-			[CI_GRAY1] 		= HI_C_RGB(0x9c,0x9c,0x9c),
-			[CI_GRAY2] 		= HI_C_RGB(0x9c,0x9c,0x9c),
-			[CI_LIGHTBLUE] 	= HI_C_RGB(0xd0,0xc3,0xff),
-			[CI_BROWN] 		= HI_C_RGB(0x60,0x72,0x03),
-			[CI_PINK] 		= HI_C_RGB(0xff,0xa0,0xd0),
-			[CI_YELLOW] 	= HI_C_RGB(0xd0,0xdd,0x8d),
-			[CI_AQUA] 		= HI_C_RGB(0x72,0xff,0xd0),
-		},
-	},
-	[1] = {
-		.name = "NTSC 2",
-		.color = {
-			[CI_BLACK]		= HI_C_RGB(0x00,0x00,0x00),
-			[CI_MAGENTA] 	= HI_C_RGB(0x9F,0x1B,0x48),
-			[CI_DARKBLUE] 	= HI_C_RGB(0x48,0x32,0xEB),
-			[CI_PURPLE] 	= HI_C_RGB(0xD6,0x43,0xFF),
-			[CI_DARKGREEN]	= HI_C_RGB(0x19,0x75,0x44),
-			[CI_GRAY1]		= HI_C_RGB(0x81,0x81,0x81),
-			[CI_BLUE] 		= HI_C_RGB(0x36,0x92,0xFF),
-			[CI_LIGHTBLUE]	= HI_C_RGB(0xB8,0x9E,0xFF),
-			[CI_BROWN] 		= HI_C_RGB(0x49,0x65,0x00),
-			[CI_ORANGE] 	= HI_C_RGB(0xD8,0x73,0x00),
-			[CI_GRAY2] 		= HI_C_RGB(0x81,0x81,0x81),
-			[CI_PINK] 		= HI_C_RGB(0xFB,0x8F,0xBC),
-			[CI_GREEN] 		= HI_C_RGB(0x3C,0xCC,0x00),
-			[CI_YELLOW] 	= HI_C_RGB(0xBC,0xD6,0x00),
-			[CI_AQUA] 		= HI_C_RGB(0x6C,0xE6,0xB8),
-			[CI_WHITE] 		= HI_C_RGB(0xF1,0xF1,0xF1),
-		},
-	},
-	[2] = {
-		.name = "Color Mega2",
-		.color = {
-			[CI_BLACK	] = HI_C_RGB(0x00,0x00,0x00),
-			[CI_MAGENTA	] = HI_C_RGB(0xDB,0x1F,0x42),
-			[CI_DARKBLUE] = HI_C_RGB(0x0C,0x11,0xA4),
-			[CI_PURPLE	] = HI_C_RGB(0xDC,0x43,0xE1),
-			[CI_DARKGREEN]= HI_C_RGB(0x1C,0x82,0x31),
-			[CI_GRAY1	] = HI_C_RGB(0x63,0x63,0x63),
-			[CI_BLUE	] = HI_C_RGB(0x39,0x3D,0xFF),
-			[CI_LIGHTBLUE]= HI_C_RGB(0x7A,0xB3,0xFF),
-			[CI_BROWN	] = HI_C_RGB(0x91,0x64,0x00),
-			[CI_ORANGE	] = HI_C_RGB(0xFA,0x77,0x00),
-			[CI_GRAY2	] = HI_C_RGB(0xB3,0xB3,0xB3),
-			[CI_PINK	] = HI_C_RGB(0xFB,0xA5,0x93),
-			[CI_GREEN	] = HI_C_RGB(0x40,0xDE,0x00),
-			[CI_YELLOW	] = HI_C_RGB(0xFE,0xFE,0x00),
-			[CI_AQUA	] = HI_C_RGB(0x67,0xFC,0xA3),
-			[CI_WHITE	] = HI_C_RGB(0xFF,0xFF,0xFF),
-		},
-	},
-	[3] = {
-		.name = "Green",
-		.mono_color = HI_C_RGB(0x14, 0xf5, 0x3c)
-	},
-	[4] = {
-		.name = "Amber",
-		.mono_color = HI_C_RGB(0xfd, 0xcf, 0x14),
-	},
-};
-
-/*
- * All video mode colors. Note that this is not REALLY a color palette in this
- * state, instead, it is a color index in the palette that has been chosen by
- * the user... The set_video_mode function will synthetize the actual colors,
- * as well as the 'dim' variant use for artifacts.
- */
-static const mii_video_clut_t mii_base_clut = {
-	.lores = {{
-		[0x0] = CI_BLACK,	[0x1] = CI_MAGENTA,	[0x2] = CI_DARKBLUE,[0x3] = CI_PURPLE,
-		[0x4] = CI_DARKGREEN,[0x5] = CI_GRAY1,	[0x6] = CI_BLUE,	[0x7] = CI_LIGHTBLUE,
-		[0x8] = CI_BROWN,	[0x9] = CI_ORANGE,	[0xa] = CI_GRAY2,	[0xb] = CI_PINK,
-		[0xc] = CI_GREEN,	[0xd] = CI_YELLOW,	[0xe] = CI_AQUA,	[0xf] = CI_WHITE,
-		},{
-		[0x0] = CI_BLACK,	[0x1] = CI_DARKBLUE,[0x2] = CI_DARKGREEN,[0x3] = CI_BLUE,
-		[0x4] = CI_BROWN,	[0x5] = CI_GRAY2,	[0x6] = CI_GREEN,	[0x7] = CI_AQUA,
-		[0x8] = CI_MAGENTA,	[0x9] = CI_PURPLE,	[0xa] = CI_GRAY1,	[0xb] = CI_LIGHTBLUE,
-		[0xc] = CI_ORANGE,	[0xd] = CI_PINK,	[0xe] = CI_YELLOW,	[0xf] = CI_WHITE,
-	} },
-	.dhires = {
-		[0x0] = CI_BLACK,	[0x1] = CI_MAGENTA,	[0x2] = CI_BROWN,	[0x3] = CI_ORANGE,
-		[0x4] = CI_DARKGREEN,[0x5] = CI_GRAY1,	[0x6] = CI_GREEN,	[0x7] = CI_YELLOW,
-		[0x8] = CI_DARKBLUE,[0x9] = CI_PURPLE,	[0xa] = CI_GRAY2,	[0xb] = CI_PINK,
-		[0xc] = CI_BLUE,	[0xd] = CI_LIGHTBLUE,[0xe] = CI_AQUA,	[0xf] = CI_WHITE,
-	},
-	.hires = {
-		CI_BLACK, CI_PURPLE, CI_GREEN, CI_GREEN, CI_PURPLE,
-		CI_BLUE, CI_ORANGE, CI_ORANGE, CI_BLUE, CI_WHITE,
-	},
-#if 0
-	.hires2 = {
-		CI_BLACK, CI_GREEN, CI_PURPLE, CI_WHITE,
-		CI_BLACK, CI_ORANGE, CI_BLUE, CI_WHITE,
-	},
-#endif
-	.mono = { CI_BLACK, CI_WHITE },
-};
-
-
-// Used for DHRES decoding
-static inline uint8_t reverse4(uint8_t b) {
-	b = (b & 0b0001) << 3 | (b & 0b0010) << 1 |
-		(b & 0b0100) >> 1 | (b & 0b1000) >> 3;
-	return b;
-}
-static inline uint8_t reverse8(uint8_t b) {
-	b = reverse4(b) << 4 | reverse4(b >> 4);
-	return b;
-}
-static inline uint16_t
-_mii_line_to_video_addr(
-		uint16_t addr,
-		uint8_t line)
-{
-	addr += ((line & 0x07) << 10) |
-				 (((line >> 3) & 7) << 7) |
-					((line >> 6) << 5) | ((line >> 6) << 3);
-	return addr;
-}
-
-static inline int
-_mii_addr_to_line_text_lores(
-		uint16_t a)	// ZERO based, not 0x400 based
-{
-	int hole = (a & 0x7f) > 0x77;
-	if (hole)
-		return -1;
-	int group = ((a >> 7) & 0x7);
-	int gline = (a & 0x7f) / 40;
-	int line = (group + (gline * 8)) * 8;
-	return line;
-}
-/*
- * check if addr is in the current text page, including page2 switch --
- * this also works for lowres (and mixed mode)
- */
-static void
-_mii_line_check_text_lores(
-		struct mii_video_t *video,
-		uint32_t 			sw,
-		uint16_t 			addr)
-{
-	bool 	store80 = SWW_GETSTATE(sw, SW80STORE);
-	bool 	page2 	= store80 ? 0 : SWW_GETSTATE(sw, SWPAGE2);
-	uint16_t a = 0x400 + (0x400 * page2);
-
-	// if addr is in the text/lores page, convert the addr into a line number
-	// and mark that line as dirty. In this particular, case, we need to mark
-	// 7 video lines as dirty obviously
-	if (addr >= a && addr < a + 0x400) {
-		a = addr - a;
-		int line = _mii_addr_to_line_text_lores(a);
-		if (line < 0)
-			return;
-		for (int i = line; i < line + 8; i++) {
-			video->lines_dirty[i / 64] |= 1ULL << (i & 63);
-		}
-	}
-}
-
-/*
- * check if addr is in the current graphic page, including page2 switch
- * We don't have to care about dhires etc, as either bank would be same addresses
- *
- * This means in the unlikely case where code writes to the aux memory at the
- * same address as the main memory for that graphic mode, we will dirty lines
- * that don't need to be dirty, but it is a small price to pay for this
- * unusual case. Also, this would just have a slight impact on performance anyway.
- *
- * Also handle mixed mode, when mixed is on, check the bottom lines of text
- * for any changes
- */
-static void
-_mii_line_check_hires_dires(
-		struct mii_video_t *video,
-		uint32_t 			sw,
-		uint16_t 			addr)
-{
-	bool 	store80 = SWW_GETSTATE(sw, SW80STORE);
-	bool 	page2 	= store80 ? 0 : SWW_GETSTATE(sw, SWPAGE2);
-	bool	mixed 	= SWW_GETSTATE(sw, SWMIXED);
-	uint16_t a = (0x2000 + (0x2000 * page2));
-
-	if (addr >= a && addr < a + 0x2000) {
-		a = addr - a;
-		int hole = (a & 0x78) == 0x78;// (a & 0x7f) > 0x77;
-		if (hole)
-			return;
-		int g = ((a >> 7) & 0x7);
-		int g2 = (a >> 10) & 0x7;
-		int gline = (a & 0x7f) / 40;
-		int line = (gline * 64) + (g * 8) + g2;
-
-		if (!mixed || line < MII_VIDEO_MIXED_LINE)
-			video->lines_dirty[line / 64] |= 1ULL << (line & 63);
-	}
-	if (mixed) {
-		a = 0x400 + (0x400 * page2);
-		if (addr >= a && addr < a + 0x400) {
-			a = addr - a;
-			int line = _mii_addr_to_line_text_lores(a);
-			if (line < MII_VIDEO_MIXED_LINE)
-				return;
-			for (int i = line; i < line + 8; i++) {
-				video->lines_dirty[i / 64] |= 1ULL << (i & 63);
-			}
-		}
-	}
-}
-
-static void
-_mii_line_render_dhires_mono(
-		struct mii_video_t *video,
-		uint32_t 			sw,
-		mii_bank_t * 		main,
-		mii_bank_t * 		aux )
-{
-	bool page2 	= SWW_GETSTATE(sw, SW80STORE) ? 0 : SWW_GETSTATE(sw, SWPAGE2);
-	uint16_t a = (0x2000 + (0x2000 * page2));
-
-	video->base_addr = a;
-	a = _mii_line_to_video_addr(a, video->line);
-	video->line_addr = a;
-	uint32_t * screen = video->pixels +
-						(video->line * MII_VIDEO_WIDTH * 2);
-
-	const uint32_t clut[2] = {
-			video->clut.mono[0],
-			video->clut.mono[1] };
-	for (int x = 0; x < 40; x++) {
-		uint32_t ext = (mii_bank_peek(aux, a + x) & 0x7f) |
-						((mii_bank_peek(main, a + x) & 0x7f) << 7);
-		for (int bi = 0; bi < 14; bi++) {
-			uint8_t pixel = (ext >> bi) & 1;
-			uint32_t col = clut[pixel];
-			*screen++ = col;
-		}
-	}
-}
-
-/* get exactly 1 bits from position bit from the buffer */
-static inline uint8_t
-_mii_get_1bits(
-		uint8_t * buffer,
-		int bit)
-{
-	int in_byte = (bit) / 8;
-	int in_bit 	= 7 - ((bit) % 8);
-	uint8_t b = (buffer[in_byte] >> in_bit) & 1;
-	return b;
-}
-
-
-static void
-_mii_line_render_dhires_color(
-		struct mii_video_t *video,
-		uint32_t 			sw,
-		mii_bank_t * 		main,
-		mii_bank_t * 		aux )
-{
-	bool page2 	= SWW_GETSTATE(sw, SW80STORE) ? 0 : SWW_GETSTATE(sw, SWPAGE2);
-	uint16_t a = (0x2000 + (0x2000 * page2));
-
-	video->base_addr = a;
-	a = _mii_line_to_video_addr(a, video->line);
-	video->line_addr = a;
-	uint32_t * screen = video->pixels +
-						(video->line * MII_VIDEO_WIDTH * 2);
-
-	uint8_t bits[71] = { 0 };
-
-	for (int x = 0; x < 80; x++) {
-		uint8_t b = mii_bank_peek(x & 1 ? main : aux, a + (x / 2));
-		// this reverse the 7 bits of each bytes into the bit buffer
-		for (int i = 0; i < 7; i++) {
-			int out_index = 2 + (x * 7) + i;
-			int out_byte = out_index / 8;
-			int out_bit = 7 - (out_index % 8);
-			int bit = (b >> i) & 1;
-			bits[out_byte] |= bit << out_bit;
-		}
-	}
-	// destination pixels are offset by 2 pixels, so the image is centered
-	// with an 'artifact' on the left and right side, seems to match pictures I've
-	// seen on TFT screens.
-	for (int i = 0, d = 2; i < 560; i++, d++) {
-        const uint8_t pixel =
-			(_mii_get_1bits(bits, i + 3) << (3 - ((d + 3) % 4))) +
-			(_mii_get_1bits(bits, i + 2) << (3 - ((d + 2) % 4))) +
-			(_mii_get_1bits(bits, i + 1) << (3 - ((d + 1) % 4))) +
-			(_mii_get_1bits(bits, i) << (3 - (d % 4)));
-		uint32_t col = video->clut.dhires[pixel];
-		*screen++ = col;
-	}
-}
-
-static void
-_mii_line_render_hires(
-		struct mii_video_t *video,
-		uint32_t 			sw,
-		mii_bank_t * 		main,
-		mii_bank_t * 		aux )
-{
-	bool page2 	= SWW_GETSTATE(sw, SW80STORE) ? 0 : SWW_GETSTATE(sw, SWPAGE2);
-	uint16_t a = (0x2000 + (0x2000 * page2));
-
-	video->base_addr = a;
-	a = _mii_line_to_video_addr(a, video->line);
-	video->line_addr = a;
-	uint32_t * screen = video->pixels +
-						(video->line * MII_VIDEO_WIDTH * 2);
-	uint8_t *src = main->mem;
-
-	uint8_t b0 = 0;
-	uint8_t b1 = src[a + 0];
-	uint32_t lastcol = 0;
-	for (int x = 0; x < 40; x++) {
-		// last columns are clear, don't wrap around
-		uint8_t b2 	= x == 39 ? 0 : src[a + x + 1];
-		// last 2 pixels, current 7 pixels, next 2 pixels
-		uint16_t run =  ((b0 & 0x60) >> ( 5 )) |
-						((b1 & 0x7f) << ( 2 )) |
-						((b2 & 0x03) << ( 9 ));
-		int odd = (x & 1) << 1;
-		int offset = (b1 & 0x80) >> 5;
-		if (!video->monochrome) {
-			for (int i = 0; i < 7; i++) {
-				uint8_t left = (run >> (1 + i)) & 1;
-				uint8_t pixel = (run >> (2 + i)) & 1;
-				uint8_t right = (run >> (3 + i)) & 1;
-
-				int idx = 0;	// black
-				if (pixel) {
-					if (left || right) {
-						idx = 9;	// white
-					} else {
-						idx = offset + odd + (i & 1) + 1;
-					}
-				} else {
-					if (left && right) {
-						idx = offset + odd + 1 - (i & 1) + 1;
-					}
-				}
-				uint32_t col = video->clut.hires[idx];
-				if (col != lastcol) {
-					uint32_t nc  = video->clut_low.hires[idx];
-					*screen++ = nc; //col & C_SCANLINE_MASK;
-					*screen++ = nc; //col & C_SCANLINE_MASK;
-					lastcol = col;
-				} else {
-					*screen++ = col;
-					*screen++ = col;
-				}
-			}
-		} else {
-			for (int i = 0; i < 7; i++) {
-				uint8_t pixel = (run >> (2 + i)) & 1;
-				uint32_t col = video->clut.mono[pixel];
-				if (col != lastcol) {
-					*screen++ = col & C_SCANLINE_MASK;
-					lastcol = col;
-				} else
-					*screen++ = col;
-				*screen++ = col;
-			}
-		}
-		b0 = b1;
-		b1 = b2;
-	}
-}
-
-static void
-_mii_line_render_text(
-		struct mii_video_t *video,
-		uint32_t 			sw,
-		mii_bank_t * 		main,
-		mii_bank_t * 		aux )
-{
-	bool page2 	= SWW_GETSTATE(sw, SW80STORE) ? 0 : SWW_GETSTATE(sw, SWPAGE2);
-	uint16_t a = (0x400 + (0x400 * page2));
-
-	video->base_addr = a;
-	int i = video->line >> 3;
-	a += ((i & 0x07) << 7) | ((i >> 3) << 5) | ((i >> 3) << 3);
-	video->line_addr = a;
-	const uint8_t *rom_base = video->rom->rom;
-
-	// International ROMS are 8K, the rom_bank variable allows switching between
-	// the default (0) US ROM and the International ROM
-	rom_base += video->rom->len > (4*1024) && video->rom_bank ? (4*1024) : 0;
-
-	bool 	col80 	= SWW_GETSTATE(sw, SW80COL);
-	bool 	altset 	= SWW_GETSTATE(sw, SWALTCHARSET);
-	int 	flash 	= video->frame_count & MII_VIDEO_FLASH_FRAME_MASK ?
-							-0x40 : 0x40;
-	uint32_t * screen = video->pixels +
-						(video->line * MII_VIDEO_WIDTH * 2);
-
-	for (int x = 0; x < 40 + (40 * col80); x++) {
-		uint8_t c = 0;
-		if (col80)
-			c = mii_bank_peek(x & 1 ? main : aux, a + (x >> 1));
-		else
-			c = mii_bank_peek(main, a + x);
-		if (!altset) {
-			if (c >= 0x40 && c <= 0x7f)
-				c = (int)c + flash;
-		}
-		const uint8_t * rom = rom_base + (c << 3);
-		uint8_t bits = rom[video->line & 0x07];
-		for (int pi = 0; pi < 7; pi++) {
-			uint8_t pixel = (bits >> pi) & 1;
-			uint32_t col = video->clut.mono[!pixel];
-			*screen++ = col;
-			if (!col80)
-				*screen++ = col;
-		}
-	}
-}
-
-static void
-_mii_line_render_lores(
-		struct mii_video_t *video,
-		uint32_t 			sw,
-		mii_bank_t * 		main,
-		mii_bank_t * 		aux )
-{
-	bool page2 	= SWW_GETSTATE(sw, SW80STORE) ? 0 : SWW_GETSTATE(sw, SWPAGE2);
-	uint16_t a = (0x400 + (0x400 * page2));
-
-	video->base_addr = a;
-	int i = video->line >> 3;
-	a += ((i & 0x07) << 7) | ((i >> 3) << 5) | ((i >> 3) << 3);
-	video->line_addr = a;
-
-	bool 	col80 	= SWW_GETSTATE(sw, SW80COL);
-	uint32_t * screen = video->pixels +
-						(video->line * MII_VIDEO_WIDTH * 2);
-	mii_video_clut_t * clut = &video->clut;
-	mii_video_clut_t * clut_low = &video->clut_low;
-	uint32_t lastcolor = 0;
-	for (int x = 0; x < 40 + (40 * col80); x++) {
-		uint16_t c = 0;
-		if (col80)
-			c = mii_bank_peek(x & 1 ? main : aux, a + (x >> 1));
-		else
-			c = mii_bank_peek(main, a + x);
-
-		int lo_line = video->line / 4;
-		c = (c >> ((lo_line & 1) * 4)) & 0xf;
-//		c |= (c << 4);
-		uint32_t color = clut->lores[(x & col80) ^ col80][c & 0x0f];
-		uint32_t dim = clut_low->lores[(x & col80) ^ col80][c & 0x0f];
-		if (!video->monochrome) {
-			for (int pi = 0; pi < 7; pi++) {
-				uint32_t pixel = color;
-				if (pixel != lastcolor) {
-					pixel = dim;
-					lastcolor = color;
-				}
-				*screen++ = pixel;
-				if (!col80)
-					*screen++ = pixel;
-			}
-		} else {
-			c = reverse4(c);
-			c |= c << 4;
-			c |= c << 8;
-			if (col80) {
-				for (int pi = 0; pi < 7; pi++) {
-					uint8_t b = (c >> pi) & 1;
-					uint32_t pixel = b ? color : dim;
-					*screen++ = pixel;
-				}
-			} else {
-				if (x & 1) c >>= 2;
-				for (int pi = 0; pi < 14; pi++) {
-					uint8_t b = (c >> pi) & 1;
-					uint32_t pixel = b ? color : dim;
-					*screen++ = pixel;
-				}
-			}
-		}
-	}
-}
-
 
 /*
  * This return the correct line drawing function callback for the mode
@@ -607,10 +87,12 @@ _mii_video_get_line_render_cb(
 
 	if (hires && !text && col80 && dhires) {
 		uint8_t reg = video->an3_mode;
-		if (reg != 0 && !video->monochrome)
-			res.render = _mii_line_render_dhires_color;
-		else
+		if (reg == 3 || video->monochrome)
 			res.render = _mii_line_render_dhires_mono;
+		else if (reg == 2)
+			res.render = _mii_line_render_dhires_mixed;
+		else
+			res.render = _mii_line_render_dhires_color;
 		res.check = _mii_line_check_hires_dires;
 	} else if (hires && !text) {
 		res.render = _mii_line_render_hires;
@@ -909,9 +391,9 @@ mii_access_video(
 			bool an3_on = !!(addr & 1); // 5f is ON, 5e is OFF
 			uint8_t reg = mii_bank_peek(sw, SWAN3_REGISTER);
 			if (an3_on && !an3) {
-				uint8_t bit = SW_GETSTATE(mii, SW80COL);
+				uint8_t bit = !SW_GETSTATE(mii, SW80COL);
 				reg = ((reg << 1) | bit) & 3;
-			//	printf("VIDEO 80:%d REG now %x\n", bit, reg);
+			//	printf("%s VIDEO 80:%d REG now %x\n", __func__, bit, reg);
 				video->an3_mode = reg;
 				mii_bank_poke(sw, SWAN3_REGISTER, reg);
 			}
@@ -1126,7 +608,7 @@ mii_video_set_mode(
 {
 	mii_video_t * video = &mii->video;
 	// used to implement cycling through palettes
-	if (mode >= (sizeof(palettes) / sizeof(palettes[0])))
+	if (mode >= MII_VIDEO_PALETTE_COUNT)
 		mode = 0;
 //	printf("%s mode %d\n", __func__, mode);
 	video->color_mode = mode;
@@ -1229,7 +711,7 @@ _mii_mish_video(
 		mii_bank_t * sw = &mii->bank[MII_BANK_SW];
 		uint8_t reg = mii_bank_peek(sw, SWAN3_REGISTER);
 		printf("AN3 REG %d -> %d\n", reg, 0);
-		video->an3_mode = 0;
+		video->an3_mode = 3;
 		mii_bank_poke(sw, SWAN3_REGISTER, 0);
 		_mii_video_mode_changed(video, mii->sw_state);
 		mii_video_full_refresh(mii);

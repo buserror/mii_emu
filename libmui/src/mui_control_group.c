@@ -137,6 +137,63 @@ mui_controls_last(
 	return NULL;
 }
 
+int
+mui_control_group_get_count(
+		struct mui_control_group_t * group)
+{
+	if (!group)
+		return 0;
+	int count = 0;
+	struct mui_control_t * c;
+	TAILQ_FOREACH(c, &group->controls, self) {
+		count++;
+	}
+	return count;
+}
+
+void
+mui_control_group_show(
+		struct mui_control_group_t * group)
+{
+	if (!group || !group->flags.hidden)
+		return;
+	group->flags.hidden = false;
+	// Invalidate all controls in the group that are becoming visible
+	struct mui_control_t * c;
+	TAILQ_FOREACH(c, &group->controls, self) {
+		if (!c->flags.hidden)
+			mui_control_inval(c);
+	}
+}
+
+void
+mui_control_group_hide(
+		struct mui_control_group_t * group)
+{
+	if (!group || group->flags.hidden)
+		return;
+	// Invalidate all controls in the group that are becoming hidden, before hiding
+	struct mui_control_t * c;
+	TAILQ_FOREACH(c, &group->controls, self) {
+		if (!c->flags.hidden)
+			mui_control_inval(c);
+	}
+	group->flags.hidden = true;
+}
+
+void
+mui_control_group_set_visible(
+		struct mui_control_group_t * group,
+		bool			visible)
+{
+	if (!group)
+		return;
+	if (visible)
+		mui_control_group_show(group);
+	else
+		mui_control_group_hide(group);
+}
+
 struct mui_control_group_t *
 mui_controls_current_group(
 		mui_controls_t * group)

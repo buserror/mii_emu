@@ -17,7 +17,7 @@
 
 
 typedef struct mii_ui_machine_config_t {
-	mui_window_t			win;
+	mui_window_t 			win;
 
 	mui_control_t * 		slot[8];
 
@@ -31,6 +31,17 @@ const mii_machine_config_t mii_default_config = {
 	.no_slot_clock = 1,
 	.titan_accelerator = 0,
 	.audio_volume = 5.0,
+	.speaker_volume = 5.0,
+	.mockingboard_volume = 5.0,
+	.reverb_mix = 0.5,
+	.reverb_enabled = 0,
+	.ramworks = 1,
+	.ramworks_size = 4,
+	.video = {
+		.mode = 0,
+		.distortion = 1,
+		.rom = "iie",
+	},
 	.slot = {
 		[0] = {
 //			.driver = MII_SLOT_DRIVER_SSC,
@@ -64,6 +75,17 @@ const mii_machine_config_t mii_default_config_2c
 	.no_slot_clock = 1,
 	.titan_accelerator = 0,
 	.audio_volume = 5.0,
+	.speaker_volume = 5.0,
+	.mockingboard_volume = 5.0,
+	.reverb_mix = 0.5,
+	.reverb_enabled = 0,
+	.ramworks = 1,
+	.ramworks_size = 4,
+	.video = {
+		.mode = 0,
+		.distortion = 1,
+		.rom = "iic",
+	},
 	.slot = {
 		[0] = {
 			.driver = MII_SLOT_DRIVER_SSC,
@@ -125,7 +147,8 @@ static const struct {
 	[MII_SLOT_DRIVER_MOUSE] 	= { "Mouse", 0 },
 	[MII_SLOT_DRIVER_SSC] 		= { "Super Serial", 1 },
 	[MII_SLOT_DRIVER_ROM1MB]	= { "ROM 1MB", 1 },
-//	[MII_SLOT_DRIVER_MOCKINGBOARD] = { "Mockingboard", },
+	[MII_SLOT_DRIVER_MOCKINGBOARD] = { "Mockingboard", },
+	[MII_SLOT_DRIVER_UTHERNET2] = { "Uthernet II", 0 },
 #ifdef MII_DANII
 //	[MII_SLOT_DRIVER_DANII]		= { "DAN ][", 0 },
 #endif
@@ -147,7 +170,9 @@ _mii_config_win_to_conf(
 	for (int slot_id = 1; slot_id < 8; slot_id++) {
 		mui_control_t * c = mui_control_get_by_id(
 								w, MII_SLOT_DRIVER_POP + slot_id);
+		if (!c) continue;
 		mui_menu_items_t * items = mui_popupmenu_get_items(c);
+		if (!items || !items->e) continue;
 		int pop_val = mui_control_get_value(c);
 		mui_menu_item_t * item = &items->e[pop_val];
 	//	printf("%s popup slot %d %4.4s '%s'\n", __func__,
@@ -186,6 +211,7 @@ _mii_config_conf_to_win(
 	for (int slot_id = 1; slot_id < 8; slot_id++) {
 		mui_control_t * c = mui_control_get_by_id(
 								w, MII_SLOT_DRIVER_POP + slot_id);
+		if (!c) continue;
 		mui_control_set_value(c, cf->slot[slot_id-1].driver);
 
 		mui_control_t * c2 = mui_control_get_by_id(w,
@@ -357,126 +383,51 @@ mii_mui_configure_slots(
 		mii_machine_config_t *config)
 {
 	mui_t *ui = mui;
-	float base_size = mui_font_find(ui, "main")->size;
-	float margin = base_size * 0.7;
 
 	mui_window_t *w = mui_window_get_by_id(mui, MII_SLOT_WINDOW_ID);
 	if (w) {
 		mui_window_select(w);
 		return w;
 	}
-	c2_pt_t where = {};
-	c2_rect_t wpos = C2_RECT_WH(where.x, where.y, 520, 480);
-	if (where.x == 0 && where.y == 0)
-		c2_rect_offset(&wpos,
-			(ui->screen_size.x / 2) - (c2_rect_width(&wpos) / 2),
-			(ui->screen_size.y * 0.4) - (c2_rect_height(&wpos) / 2));
-	w = mui_window_create(mui,
-					wpos,
-					NULL, 0,
-					"Configure " MUI_GLYPH_IIE " Slots",
-					sizeof(mii_ui_machine_config_t));
-	mui_window_set_id(w, MII_SLOT_WINDOW_ID);
+
+	w = mui_dialog_load(mui, "configure_slots", MUI_WINDOW_LAYER_NORMAL, sizeof(mii_ui_machine_config_t));
+	if (!w) {
+		printf("%s: failed to load configure_slots dialog from resources\n", __func__);
+		return NULL;
+	}
 	mii_ui_machine_config_t *m = (mii_ui_machine_config_t*)w;
 
-	mui_control_t * c = NULL;
-	c2_rect_t cf;
-	cf = C2_RECT_WH(0, 0, 120, 40);
-	c2_rect_left_of(&cf, c2_rect_width(&w->content), 20);
-	c2_rect_top_of(&cf, c2_rect_height(&w->content), 20);
-	c = mui_button_new(w,
-					cf, MUI_BUTTON_STYLE_DEFAULT,
-					"Reboot", MII_SLOT_SAVE);
-	c->key_equ = MUI_KEY_EQU(0, 13);
-	c2_rect_left_of(&cf, cf.l, 20);
-	c = mui_button_new(w,
-					cf, MUI_BUTTON_STYLE_NORMAL,
-					"Cancel", MII_SLOT_CANCEL);
-	c->key_equ = MUI_KEY_EQU(0, 27);
+	printf("%s: slots loaded from resources\n", __func__);
+	mui_window_set_id(w, MII_SLOT_WINDOW_ID);
+	// Center it
+	c2_rect_t wpos = w->frame;
+	c2_coord_t width = c2_rect_width(&wpos);
+	c2_coord_t height = c2_rect_height(&wpos);
+	wpos.l = (ui->screen_size.x / 2) - (width / 2);
+	wpos.t = (ui->screen_size.y * 0.4) - (height / 2);
+	wpos.r = wpos.l + width;
+	wpos.b = wpos.t + height;
+	mui_window_set_frame(w, wpos);
 
-	c2_rect_right_of(&cf, 0, 20);
-	cf.r = cf.l + 200;
-	#if 0
-	c = mui_button_new(w,
-					cf, MUI_BUTTON_STYLE_CHECKBOX,
-					"Reboot Now", MII_SLOT_REBOOT);
-	#endif
-	c2_rect_top_of(&cf, cf.t, 36);
-	cf.r = cf.l + 120;
-	c = mui_button_new(w,
-					cf, MUI_BUTTON_STYLE_NORMAL,
-					"Default", MII_SLOT_DEFAULT);
-	c2_rect_right_of(&cf, cf.r, 30);
-	c2_rect_t rad = cf;
-	rad.b += 5;
-	c = mui_button_new(w,
-					rad, MUI_BUTTON_STYLE_CHECKBOX,
-					"No Slot Clock", MII_SLOT_NSC);
-	c2_rect_right_of(&rad, rad.r, margin);
-	rad.r = rad.l + 180;
-	c = mui_button_new(w,
-					rad, MUI_BUTTON_STYLE_CHECKBOX,
-					"Titan Accelerator", MII_SLOT_TITAN);
-
-	c2_rect_bottom_of(&cf, cf.b, 16);
-	cf.l = 60;
-	cf.r = c2_rect_width(&w->content) - 60;
-	cf.b = cf.t + 1;
-	c = mui_separator_new(w, cf);
-
-	c2_rect_t slot_line_rect = C2_RECT_WH(0, 0, 500, 34);
-	cf = slot_line_rect;
-	cf.r = cf.l + 56;
-	c = mui_textbox_new(w, cf, "Slot", NULL,
-				MUI_TEXT_ALIGN_RIGHT | MUI_TEXT_ALIGN_MIDDLE |
-				MUI_TEXT_STYLE_ULINE);
-	c2_rect_right_of(&cf, cf.r, 0);
-	cf.r = cf.l + 240;
-	c = mui_textbox_new(w, cf, "Driver", NULL,
-				MUI_TEXT_ALIGN_CENTER | MUI_TEXT_ALIGN_MIDDLE |
-				MUI_TEXT_STYLE_ULINE);
-	c2_rect_right_of(&cf, cf.r, 30);
-	cf.r = cf.l + 150;
-	c = mui_textbox_new(w, cf, "Config", NULL,
-				MUI_TEXT_ALIGN_CENTER | MUI_TEXT_ALIGN_MIDDLE |
-				MUI_TEXT_STYLE_ULINE);
-
-	c2_rect_offset(&slot_line_rect, 0, 36);
 	for (int i = 1; i < 8; i++) {
-		cf = slot_line_rect;
-		cf.r = cf.l + 50;
-		char idx[16];
-		sprintf(idx, "%d:", i);
-		c = mui_textbox_new(w, cf, idx, NULL,
-				MUI_TEXT_ALIGN_RIGHT | MUI_TEXT_ALIGN_MIDDLE |
-				MUI_TEXT_STYLE_ULINE);
-		c2_rect_right_of(&cf, cf.r, 6);
-		cf.r = cf.l + 240;
-		c = mui_popupmenu_new(w, cf,
-						"Popup", MII_SLOT_DRIVER_POP + i,
-						MUI_TEXT_ALIGN_CENTER);
-		mui_menu_items_t * items = mui_popupmenu_get_items(c);
-		mui_menu_items_clear(items);
-		for (int j = 0; _mii_slot_drivers[j].label; j++) {
-			mui_menu_item_t i = {
-//				.title = strdup(_mii_slot_drivers[j].label),
-				.title = _mii_slot_drivers[j].label,
-				.uid = j,
-			};
-			mui_menu_items_push(items, i);
+		mui_control_t * c = mui_control_get_by_id(w, MII_SLOT_DRIVER_POP + i);
+		if (c) {
+			mui_menu_items_t * items = mui_popupmenu_get_items(c);
+			mui_menu_items_clear(items);
+			for (int j = 0; _mii_slot_drivers[j].label; j++) {
+				mui_menu_item_t item = {
+					.title = _mii_slot_drivers[j].label,
+					.uid = j,
+				};
+				mui_menu_items_push(items, item);
+			}
+			mui_menu_item_t z = {};
+			mui_menu_items_push(items, z);
+			mui_popupmenu_prepare(c);
 		}
-		mui_menu_item_t z = {};
-		mui_menu_items_push(items, z);
-		mui_popupmenu_prepare(c);
-
-		c2_rect_right_of(&cf, cf.r, 30);
-		cf.r = cf.l + 150;
-		c = mui_button_new(w,
-						cf, MUI_BUTTON_STYLE_NORMAL,
-						"Config…", MII_SLOT_DRIVER_CONF + i);
-		c2_rect_offset(&slot_line_rect, 0, 38);
 	}
-	c = mui_controls_first(&w->controls, MUI_CONTROLS_ALL);
+
+	mui_control_t * c = mui_controls_first(&w->controls, MUI_CONTROLS_ALL);
 	for (; c; c = mui_controls_next(c, MUI_CONTROLS_ALL)) {
 		if (mui_control_get_uid(c) == 0)
 			continue;
@@ -490,5 +441,6 @@ mii_mui_configure_slots(
 			m->config = *config;
 	}
 	_mii_config_conf_to_win(m);
+	mui_window_show(w);
 	return w;
 }

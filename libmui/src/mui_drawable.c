@@ -136,6 +136,20 @@ mui_drawable_get_cg(
 	if (!dr)
 		return NULL;
 
+	void * _hash = dr->pix.pixels + dr->pix.size.y * dr->pix.row_bytes;
+	if (dr->_pix_hash != _hash) {
+		dr->_pix_hash = _hash;
+		if (dr->pixman)
+			pixman_image_unref(dr->pixman);
+		dr->pixman = NULL;
+		if (dr->cg)
+			cg_destroy(dr->cg);
+		dr->cg = NULL;
+		if (dr->cg_surface)
+			cg_surface_destroy(dr->cg_surface);
+		dr->cg_surface = NULL;
+	}
+
 	if (dr->cg) {
 		// in case the pix structure had changed...
 		dr->cg_surface->stride = dr->pix.row_bytes;
@@ -197,10 +211,15 @@ mui_drawable_get_pixman(
 	void * _hash = dr->pix.pixels + dr->pix.size.y * dr->pix.row_bytes;
 	if (dr->_pix_hash != _hash) {
 		dr->_pix_hash = _hash;
-		dr->_pix_hash = dr->pix.pixels + dr->pix.size.y * dr->pix.row_bytes;
 		if (dr->pixman)
 			pixman_image_unref(dr->pixman);
 		dr->pixman = NULL;
+		if (dr->cg)
+			cg_destroy(dr->cg);
+		dr->cg = NULL;
+		if (dr->cg_surface)
+			cg_surface_destroy(dr->cg_surface);
+		dr->cg_surface = NULL;
 	}
 //		return _pixman_updated_clip(dr);
 	if (dr->pixman)
@@ -274,6 +293,8 @@ mui_drawable_clip_push(
 	if (dr->clip.count == 0) {
 		pixman_region32_init_rect(&rg,
 				r->l, r->t, c2_rect_width(r), c2_rect_height(r));
+		pixman_region32_intersect_rect(&rg, &rg,
+				0, 0, dr->pix.size.x, dr->pix.size.y);
 	} else {
 		pixman_region32_intersect_rect(&rg, &dr->clip.e[dr->clip.count-1],
 				r->l, r->t, c2_rect_width(r), c2_rect_height(r));
@@ -296,6 +317,8 @@ mui_drawable_clip_push_region(
 	pixman_region32_t rg = {};
 	if (dr->clip.count == 0) {
 		pixman_region32_copy(&rg,  rgn);
+		pixman_region32_intersect_rect(&rg, &rg,
+				0, 0, dr->pix.size.x, dr->pix.size.y);
 	} else {
 		pixman_region32_intersect(&rg,  &dr->clip.e[dr->clip.count-1], rgn);
 	}

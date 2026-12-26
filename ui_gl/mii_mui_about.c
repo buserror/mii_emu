@@ -103,7 +103,7 @@ static const char * about =
 	"The MII " MUI_GLYPH_IIE " Emulator\n"
 	"" MII_VERSION "\n"
 	"Built " __DATE__ " " __TIME__ "\n"
-	"© Michel Pollet 2023-2024\n\n"
+	"© Michel Pollet 2023-2025\n\n"
 	"Thanks to:\n"
 	;
 static const char * thanksto =
@@ -129,7 +129,7 @@ mii_mui_about(
 		struct mui_t *mui )
 {
 	mui_t *ui = mui;
-	float base_size = mui_font_find(ui, "main")->size;
+	float base_size = mui_font_find(ui, "main", 0)->size;
 	float margin = base_size * 0.7;
 	mui_window_t *w = mui_window_get_by_id(mui, MII_ABOUT_WINDOW_ID);
 	if (w) {
@@ -154,8 +154,8 @@ mii_mui_about(
 	mui_control_t * c = NULL, *ok = NULL;
 	c2_rect_t cf;
 	cf = C2_RECT_WH(0, 0, base_size * 4, base_size * 1.4);
-	c2_rect_left_of(&cf, c2_rect_width(&w->content), margin);
-	c2_rect_top_of(&cf, c2_rect_height(&w->content), margin);
+	cf = c2_rect_left_of(&cf, c2_rect_width(&w->content), margin);
+	cf = c2_rect_top_of(&cf, c2_rect_height(&w->content), margin);
 	ok = c = mui_button_new(w,
 					cf, MUI_BUTTON_STYLE_DEFAULT,
 					"OK", MII_ABOUT_OK);
@@ -190,8 +190,8 @@ mii_mui_about(
 	c2_rect_t tbox = cf;
 	c2_rect_offset(&tbox, -tbox.l, -tbox.t);
 	tbox.b = 1000;
-	mui_font_t *font = mui_font_find(ui, "main");
-	mui_font_t *geneva = mui_font_find(ui, "geneva");
+	mui_font_t *font = mui_font_find(ui, "main", 0);
+	mui_font_t *geneva = mui_font_find(ui, "geneva", 0);
 	if (!geneva) {
 		geneva = mui_font_from_mem(ui, "geneva", 24,
 							mui_geneva_font, mui_geneva_font_len);

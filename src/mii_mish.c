@@ -9,11 +9,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <ctype.h>
 #include <fcntl.h>
 #include <unistd.h>
 
 #include "mii.h"
+#include "mii_net.h"
 #include "mii_bank.h"
 #include "mii_sw.h"
 #include "mii_65c02_ops.h"
@@ -62,35 +64,197 @@ static const char * apple2_charset =
 "pqrstuvwxyz{|}~";
 
 
+static uint16_t
+_mii_text_line_addr(
+		int line,
+		bool page2)
+{
+	uint16_t a = 0x400 + (0x400 * page2);
+	a += ((line & 0x07) << 7) | ((line >> 3) << 5) | ((line >> 3) << 3);
+	return a;
+}
+
+static void
+_mii_text_read_row(
+		mii_t * mii,
+		uint16_t addr,
+		bool col80,
+		bool altset,
+		char * text,
+		char * attrs)
+{
+	mii_bank_t * main = &mii->bank[MII_BANK_MAIN];
+	mii_bank_t * aux = &mii->bank[MII_BANK_AUX_BASE];
+	int count = 40 + (40 * col80);
+	for (int x = 0; x < count; x++) {
+		uint8_t c = col80 ?
+				mii_bank_peek(x & 1 ? main : aux, addr + (x >> 1)) :
+				mii_bank_peek(main, addr + x);
+		char attr = 'N';
+		char ch;
+		if (!(c & 0x80)) {
+			/* On the IIe, $40-$5F flashes (or is MouseText when
+			 * ALTCHARSET is on); $60-$7F is inverse lowercase. */
+			if (c >= 0x40 && c <= 0x5f)
+				attr = altset ? 'M' : 'F';
+			else
+				attr = 'I';
+		}
+		if (attr == 'M')
+			ch = '?';
+		else
+			ch = apple2_charset[c & 0x7f];
+		text[x] = ch;
+		attrs[x] = attr;
+	}
+	text[count] = 0;
+	attrs[count] = 0;
+}
+
+static void
+_mii_text_emit_attr(
+		char attr)
+{
+	switch (attr) {
+		case 'I': fputs("\033[7m", stdout); break;
+		case 'F': fputs("\033[5;7m", stdout); break;
+		default: fputs("\033[0m", stdout); break;
+	}
+}
+
+static void
+_mii_text_json_string(
+		const char * s)
+{
+	putchar('"');
+	for (; *s; s++) {
+		unsigned char c = *s;
+		switch (c) {
+			case '"': fputs("\\\"", stdout); break;
+			case '\\': fputs("\\\\", stdout); break;
+			case '\b': fputs("\\b", stdout); break;
+			case '\f': fputs("\\f", stdout); break;
+			case '\n': fputs("\\n", stdout); break;
+			case '\r': fputs("\\r", stdout); break;
+			case '\t': fputs("\\t", stdout); break;
+			default:
+				if (c < 0x20)
+					printf("\\u%04x", c);
+				else
+					putchar(c);
+				break;
+		}
+	}
+	putchar('"');
+}
+
+static void
+_mii_text_usage(void)
+{
+	printf("text: show the Apple II text page\n");
+	printf(" <default>: 24 lines, auto 40/80 columns, reverse video shown\n");
+	printf(" json: machine-readable JSON with text and attribute grids\n");
+	printf(" addr|-a: prefix each line with its hex memory address\n");
+	printf(" 40|80: override column mode\n");
+	printf(" page1|page2: choose the text page to display\n");
+	printf(" help: this help\n");
+}
+
 void
 _mii_mish_text(
 		void * param,
 		int argc,
 		const char * argv[])
 {
-	// load 0x400, calculate the 24 line addresses from the code in video
-	// and show the 40 or 80 chars, depending on col80
 	mii_t * mii = param;
-	mii_bank_t * main = &mii->bank[MII_BANK_MAIN];
-	mii_bank_t * aux = &mii->bank[MII_BANK_AUX_BASE];
-	uint16_t a = 0x400;
-	bool page2 	= SW_GETSTATE(mii, SW80STORE) ? 0 : SW_GETSTATE(mii, SWPAGE2);
-	int col80 = SW_GETSTATE(mii, SW80COL);
-	for (int li = 0; li < 24; li++) {
-		int i = li;
-		a = (0x400 + (0x400 * page2));
-		a += ((i & 0x07) << 7) | ((i >> 3) << 5) | ((i >> 3) << 3);
-		printf("%04x: ", a);
-		for (int x = 0; x < 40 + (40 * col80); x++) {
-			uint8_t c = 0;
-			if (col80)
-				c = mii_bank_peek(x & 1 ? main : aux, a + (x >> 1));
-			else
-				c = mii_bank_peek(main, a + x);
-			c = c & 0x7f;
-			printf("%c", apple2_charset[c]);
+	bool sw80col = SW_GETSTATE(mii, SW80COL);
+	bool swpage2 = SW_GETSTATE(mii, SWPAGE2);
+	bool sw80store = SW_GETSTATE(mii, SW80STORE);
+	bool swaltset = SW_GETSTATE(mii, SWALTCHARSET);
+	bool col80 = sw80col;
+	bool page2 = sw80store ? 0 : swpage2;
+	bool altset = swaltset;
+	bool json = false;
+	bool show_addr = false;
+
+	for (int i = 1; i < argc; i++) {
+		const char * arg = argv[i];
+		if (!strcmp(arg, "json") || !strcmp(arg, "-j"))
+			json = true;
+		else if (!strcmp(arg, "addr") || !strcmp(arg, "-a"))
+			show_addr = true;
+		else if (!strcmp(arg, "40"))
+			col80 = false;
+		else if (!strcmp(arg, "80"))
+			col80 = true;
+		else if (!strcmp(arg, "page1"))
+			page2 = false;
+		else if (!strcmp(arg, "page2"))
+			page2 = true;
+		else if (!strcmp(arg, "help") || !strcmp(arg, "-h") ||
+				!strcmp(arg, "--help")) {
+			_mii_text_usage();
+			return;
+		} else {
+			printf("text: unknown argument '%s'\n", arg);
+			_mii_text_usage();
+			return;
 		}
-		printf("\n");
+	}
+	int count = 40 + (40 * col80);
+	if (json) {
+		char lines[24][81];
+		char attrs[24][81];
+		for (int li = 0; li < 24; li++) {
+			uint16_t a = _mii_text_line_addr(li, page2);
+			_mii_text_read_row(mii, a, col80, altset,
+								lines[li], attrs[li]);
+		}
+		printf("{\n");
+		printf("  \"columns\": %d,\n", count);
+		printf("  \"rows\": 24,\n");
+		printf("  \"page\": %d,\n", page2 ? 2 : 1);
+		printf("  \"softswitches\": {\n");
+		printf("    \"80col\": %s,\n", sw80col ? "true" : "false");
+		printf("    \"page2\": %s,\n", swpage2 ? "true" : "false");
+		printf("    \"80store\": %s,\n", sw80store ? "true" : "false");
+		printf("    \"altcharset\": %s\n", swaltset ? "true" : "false");
+		printf("  },\n");
+		printf("  \"lines\": [\n");
+		for (int li = 0; li < 24; li++) {
+			printf("    ");
+			_mii_text_json_string(lines[li]);
+			printf("%s\n", li < 23 ? "," : "");
+		}
+		printf("  ],\n");
+		printf("  \"attrs\": [\n");
+		for (int li = 0; li < 24; li++) {
+			printf("    ");
+			_mii_text_json_string(attrs[li]);
+			printf("%s\n", li < 23 ? "," : "");
+		}
+		printf("  ]\n");
+		printf("}\n");
+		return;
+	}
+	for (int li = 0; li < 24; li++) {
+		uint16_t a = _mii_text_line_addr(li, page2);
+		char text[81];
+		char attrs[81];
+		_mii_text_read_row(mii, a, col80, altset, text, attrs);
+		if (show_addr)
+			printf("%04x: ", a);
+		char current = 'N';
+		for (int x = 0; x < count; x++) {
+			if (attrs[x] != current) {
+				_mii_text_emit_attr(attrs[x]);
+				current = attrs[x];
+			}
+			putchar(text[x]);
+		}
+		if (current != 'N')
+			fputs("\033[0m", stdout);
+		putchar('\n');
 	}
 }
 
@@ -217,7 +381,7 @@ show_state:
 	if (!strcmp(argv[1], "roms")) {
 		mii_rom_t * rom = mii_rom_get(NULL);
 		while (rom) {
-			printf("rom: %-20s %-12s %7d %s\n", rom->name, rom->class,
+			printf("rom: %-20s %-12s %7d %s\n", rom->name, rom->cls,
 					rom->len, rom->description);
 			rom = SLIST_NEXT(rom, self);
 		}
@@ -330,39 +494,62 @@ _mii_mish_mm(
 {
 	static uint32_t addr = 0x800;
 	if (argv[1]) {
+		if (!strcmp(argv[1], "help")) {
+			printf("mb/w/a [addr] : Dump memory for raw banks\n");
+			printf("  Banks: ");
+			const char * mii_bank_names[] = {
+				[MII_BANK_MAIN] 		= "main",
+				[MII_BANK_BSR] 			= "bsr",
+				[MII_BANK_BSR_P2] 		= "bsr_p2",
+				[MII_BANK_AUX_BASE] 	= "aux_base",
+				[MII_BANK_AUX] 			= "aux",
+				[MII_BANK_AUX_BSR] 		= "aux_bsr",
+				[MII_BANK_AUX_BSR_P2] 	= "aux_bsr_p2",
+				[MII_BANK_ROM] 			= "rom",
+				[MII_BANK_CARD_ROM] 	= "card_rom",
+				[MII_BANK_SW] 			= "sw",
+				NULL,
+			};
+			for (int i = 0; mii_bank_names[i]; i++)
+				printf("%02x:%s ", i, mii_bank_names[i]);
+			printf("\n");
+			return;
+		}
 		addr = strtol(argv[1], NULL, 16);
-		if (addr > 0x00100000)
+		if (addr > (MII_BANK_COUNT << 16))
 			addr = 0x00fff0;
 	}
 	mii_t * mii = param;
 	int bi = (addr >> 16) & 0xf;
-	if (bi > MII_BANK_COUNT) {
-		printf("mii: invalid bank index %d (0:7)\n", bi);
+	if (bi >= MII_BANK_COUNT) {
+		printf("mii: invalid bank index %02x (0:%x)\n", bi, MII_BANK_COUNT);
 		return;
 	}
-	addr &= 0xffff;
+	//addr &= 0xffff;
 	mii_bank_t * bank = &mii->bank[bi];
 //	addr -= bank->base;
 	if (!strcmp(argv[0], "mm")) {
 		printf("%s %04x\n", bank->name, addr);
 		for (int i = 0; i < 8; i++) {
 			printf("%06x: ", addr);
-			for (int j = 0; j < 16; j++)
-				printf("%02x ", mii_bank_peek(bank, addr++));
+			for (int j = 0; j < 16; j++, addr++)
+				printf("%02x ", mii_bank_peek(bank, addr & 0xffff));
 			printf("\n");
 		}
 		return;
 	}
 	if (!strcmp(argv[0], "mb")) {
-		printf("%s: %04x: ", bank->name, addr);
-		printf("%02x ", mii_bank_peek(bank, addr++));
+		printf("%s: %06x: ", bank->name, addr);
+		printf("%02x ", mii_bank_peek(bank, addr & 0xffff));
+		addr++;
 		printf("\n");
 		return;
 	}
 	if (!strcmp(argv[0], "mw") || !strcmp(argv[0], "ma")) {
-		printf("%s: %04x: ", bank->name, addr);
-		uint8_t l = mii_bank_peek(bank, addr++);
-		uint8_t h = mii_bank_peek(bank, addr++);
+		printf("%s: %06x: ", bank->name, addr);
+		uint8_t l = mii_bank_peek(bank, (addr & 0xffff));
+		uint8_t h = mii_bank_peek(bank, (addr & 0xffff) + 1);
+		addr += 2;
 		printf("%02x%02x", h, l);
 		printf("\n");
 		return;
@@ -489,10 +676,20 @@ _mii_mish_audio(
 {
 	mii_t * mii = param;
 	if (argc < 2) {
-		printf("audio volume: %.3f multiplier:%.3f muted:%d\n",
-					mii->speaker.source.volume,
-					mii->speaker.source.vol_multiplier,
+		printf("audio: master volume %.3f (amp: %.4f) muted:%d\n",
+					mii->audio.volume,
+					mii->audio.vol_multiplier,
 					mii->audio.muted);
+		printf("audio: reverb: %s (mix: %.2f)\n",
+					mii->audio.reverb.enabled ? "on" : "off",
+					mii->audio.reverb.mix);
+		printf("audio: sources:\n");
+		mii_audio_source_t *s;
+		SLIST_FOREACH(s, &mii->audio.source, self) {
+			printf("  %-15s: volume %.3f (amp: %.4f)\n",
+				s->name ? s->name : "unknown",
+				s->volume, s->vol_multiplier);
+		}
 		return;
 	}
 	if (!strcmp(argv[1], "record")) {
@@ -517,20 +714,47 @@ _mii_mish_audio(
 		else if (!argv[2] || (argv[2] && !strcmp(argv[2], "toggle")))
 			mii->audio.muted = !mii->audio.muted;
 		printf("audio: %s\n", mii->audio.muted ? "muted" : "unmuted");
-	} else if (!strcmp(argv[1], "volume")) {
+	} else if (!strcmp(argv[1], "volume") || !strcmp(argv[1], "master")) {
 		if (argc < 3) {
 			printf("audio: missing volume\n");
 			return;
 		}
-		// convert a linear volume from 0 to 10 into a float from 0.0 to 1.0
 		float vol = atof(argv[2]);
-		if (vol < 0) vol = 0;
-		else if (vol > 10) vol = 10;
-		mii_audio_volume(&mii->speaker.source, vol);
-		printf("audio: volume %.3f (amp: %.4f)\n",
-					vol, mii->speaker.source.vol_multiplier);
+		mii_audio_sink_volume(&mii->audio, vol);
+		printf("audio: master volume %.3f (amp: %.4f)\n",
+					mii->audio.volume, mii->audio.vol_multiplier);
+	} else if (!strcmp(argv[1], "reverb")) {
+		if (argc < 3) {
+			printf("audio: reverb: %s (mix: %.2f)\n",
+						mii->audio.reverb.enabled ? "on" : "off",
+						mii->audio.reverb.mix);
+			return;
+		}
+		if (!strcmp(argv[2], "on")) {
+			mii->audio.reverb.enabled = true;
+		} else if (!strcmp(argv[2], "off")) {
+			mii->audio.reverb.enabled = false;
+		} else if (!strcmp(argv[2], "mix") && argc > 3) {
+			mii->audio.reverb.mix = atof(argv[3]);
+		}
+		printf("audio: reverb: %s (mix: %.2f)\n",
+					mii->audio.reverb.enabled ? "on" : "off",
+					mii->audio.reverb.mix);
 	} else {
-		printf("audio: unknown command %s\n", argv[1]);
+		// check if argv[1] is a source name
+		mii_audio_source_t *s;
+		SLIST_FOREACH(s, &mii->audio.source, self) {
+			if (s->name && !strcasecmp(s->name, argv[1])) {
+				if (argc > 3 && !strcmp(argv[2], "volume")) {
+					mii_audio_source_volume(s, atof(argv[3]));
+					printf("audio: source %s volume %.3f\n", s->name, s->volume);
+				} else {
+					printf("audio: source %s volume %.3f\n", s->name, s->volume);
+				}
+				return;
+			}
+		}
+		printf("audio: unknown command or source %s\n", argv[1]);
 	}
 }
 
@@ -585,6 +809,49 @@ _mii_mish_bsave(
 		printf("%s: unknown command\n", argv[0]);
 		return;
 	}
+}
+
+static void
+_mii_mish_net(
+		void * param,
+		int argc,
+		const char * argv[])
+{
+	(void)param;
+	if (argc < 2) {
+		mii_net_debug_dump(stdout);
+		return;
+	}
+	if (!strcmp(argv[1], "trace")) {
+		if (argc < 3) {
+			printf("net: trace %s\n",
+					mii_net_debug_trace_enabled() ? "on" : "off");
+			return;
+		}
+		if (!strcasecmp(argv[2], "on") ||
+				!strcmp(argv[2], "1")) {
+			mii_net_debug_trace(true);
+		} else if (!strcasecmp(argv[2], "off") ||
+				!strcmp(argv[2], "0")) {
+			mii_net_debug_trace(false);
+		} else {
+			printf("net: trace expects on|off\n");
+			return;
+		}
+		printf("net: trace %s\n",
+				mii_net_debug_trace_enabled() ? "on" : "off");
+		return;
+	}
+	if (!strcmp(argv[1], "clear")) {
+		mii_net_debug_clear();
+		printf("net: statistics and socket logs cleared\n");
+		return;
+	}
+	if (!strcmp(argv[1], "dump") || !strcmp(argv[1], "stats")) {
+		mii_net_debug_dump(stdout);
+		return;
+	}
+	printf("net: usage: net [dump|stats|clear|trace [on|off]]\n");
 }
 
 #include "mish.h"
@@ -666,10 +933,24 @@ MII_MISH(sr, _mii_mish_sr);
 
 MISH_CMD_NAMES(text, "text");
 MISH_CMD_HELP(text,
-		"mii: show text page [buggy]",
-		" <default> : that's it"
+		"mii: show text page",
+		" <default> : 24 lines, auto 40/80 cols, reverse video shown",
+		" json : machine-readable JSON (lines + per-cell attrs)",
+		" addr|-a : prefix each line with its hex address",
+		" 40|80 : override column mode",
+		" page1|page2 : choose the text page"
 		);
 MII_MISH(text, _mii_mish_text);
+
+MISH_CMD_NAMES(net, "net");
+MISH_CMD_HELP(net,
+		"net: network clients, sockets, stats and tracing",
+		" <default>|dump|stats : dump network internals and socket logs",
+		" clear : clear stats and socket logs",
+		" trace : show trace state",
+		" trace on|off : toggle live network event tracing"
+		);
+MII_MISH(net, _mii_mish_net);
 
 MISH_CMD_NAMES(audio, "audio");
 MISH_CMD_HELP(audio,

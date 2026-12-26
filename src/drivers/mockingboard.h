@@ -11,6 +11,8 @@
 #pragma once
 #include <stdint.h>
 
+typedef unsigned int uint;
+
 typedef uint64_t mb_clocks_time_t;
 typedef uint32_t mb_clocks_t;
 
@@ -90,10 +92,10 @@ struct mb_t;
 	 Do not use these utilities to calculate values over long time intervals
 */
 #define mb_ns_step_from_clocks(_clocks_step_) \
-	((uint)(MB_14MHZ_CYCLE_NS * (_clocks_step_) / MB_CLOCKS_14MHZ_CYCLE))
+	((uint)((uint64_t)MB_14MHZ_CYCLE_NS * (_clocks_step_) / MB_CLOCKS_14MHZ_CYCLE))
 
 #define mb_clocks_step_from_ns(_ns_) \
-	((mb_clocks_t)((_ns_) * MB_CLOCKS_14MHZ_CYCLE) / MB_14MHZ_CYCLE_NS)
+	((mb_clocks_t)((uint64_t)(_ns_) * MB_CLOCKS_14MHZ_CYCLE) / MB_14MHZ_CYCLE_NS)
 
 /* intentional - paranthesized expression should be done first to avoid precision
  * loss*/
