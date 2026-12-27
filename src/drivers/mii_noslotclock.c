@@ -93,7 +93,7 @@ _mii_nsc_maketime(
 	nsc->pattern = ret;
 }
 
-#define V(_w) _w
+#define V(_w) // _w
 
 /*
  * this is a protothread, so remember no locals that will survive a yield()

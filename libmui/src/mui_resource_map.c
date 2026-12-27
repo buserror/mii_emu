@@ -9,6 +9,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
+#include <unistd.h>
 #include <dlfcn.h>
 #include <sys/queue.h>
 
@@ -66,12 +68,32 @@ mui_resource_map_init_from_address(
 		void * address)
 {
 	Dl_info info;
-	if (!address || !dladdr(address, &info)) {
+	char exe_path[PATH_MAX];
+	const char *path = NULL;
+	/*
+	 * dladdr() reports the main executable using argv[0], which is just
+	 * the program name when it was started via $PATH (e.g. 'make avail'
+	 * followed by running 'mii_emu_gl'). Opening that bare name fails
+	 * unless the current directory happens to contain the binary, so
+	 * resolve the real executable via /proc/self/exe in that case.
+	 */
+	if (address && dladdr(address, &info) && info.dli_fname &&
+			strchr(info.dli_fname, '/'))
+		path = info.dli_fname;
+	else {
+		ssize_t l = readlink("/proc/self/exe", exe_path,
+							 sizeof(exe_path) - 1);
+		if (l > 0) {
+			exe_path[l] = '\0';
+			path = exe_path;
+		}
+	}
+	if (!path) {
 		fprintf(stderr, "%s: failed to find module location for address %p\n", __func__, address);
 		return NULL;
 	}
-	V(printf("%s: address %p is in %s\n", __func__, address, info.dli_fname);)
-	return mui_resource_map_init_from_file(info.dli_fname);
+	V(printf("%s: address %p is in %s\n", __func__, address, path);)
+	return mui_resource_map_init_from_file(path);
 }
 
 void
