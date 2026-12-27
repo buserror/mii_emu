@@ -32,6 +32,16 @@
 
 #ifdef HAS_LIBSLIRP
 #include <libslirp.h>
+// libslirp 4.9.0 introduced slirp_os_socket and the *_socket poll API.
+// Older distro versions (e.g. Debian 12 ships 4.7.x) only have the int-fd
+// variants, so use those when needed.
+#if defined(SLIRP_CHECK_VERSION) && SLIRP_CHECK_VERSION(4, 9, 0)
+#define MII_NET_SLIRP_SOCKET			slirp_os_socket
+#define MII_NET_SLIRP_POLLFDS_FILL		slirp_pollfds_fill_socket
+#else
+#define MII_NET_SLIRP_SOCKET			int
+#define MII_NET_SLIRP_POLLFDS_FILL		slirp_pollfds_fill
+#endif
 #endif
 
 #define MII_NET_FIFO_SIZE		16384
@@ -2010,7 +2020,7 @@ _mii_net_poll_add(
 #ifdef HAS_LIBSLIRP
 static int
 _mii_net_slirp_add_poll(
-		slirp_os_socket fd,
+		MII_NET_SLIRP_SOCKET fd,
 		int events,
 		void * opaque )
 {
@@ -2022,7 +2032,7 @@ _mii_net_slirp_add_poll(
 		pev |= POLLOUT;
 	if (events & SLIRP_POLL_PRI)
 		pev |= POLLPRI;
-	return _mii_net_poll_add(ctx, fd, pev, NULL);
+	return _mii_net_poll_add(ctx, (int)fd, pev, NULL);
 }
 
 static int
@@ -2118,7 +2128,7 @@ _mii_net_thread_main(
 		uint32_t slirp_timeout = 1000;
 		int slirp_active = _mii_net_slirp != NULL;
 		if (slirp_active) {
-			slirp_pollfds_fill_socket(_mii_net_slirp, &slirp_timeout,
+			MII_NET_SLIRP_POLLFDS_FILL(_mii_net_slirp, &slirp_timeout,
 					_mii_net_slirp_add_poll, &ctx);
 			int st = _mii_net_slirp_timeout_ms();
 			if (st < timeout)
