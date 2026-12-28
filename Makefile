@@ -237,8 +237,15 @@ avail:
 APPDIR			:= $(O)/AppDir
 APPIMAGE		:= $(O)/mii_emu_gl-$(VERSION_SLUG)-$(APPIMAGE_ARCH).AppImage
 
-.PHONY			: appimage
-appimage		: $(APPIMAGE)
+# Build in a Debian 12 container so the AppImage runs on older glibc
+# (2.36+) too. appimage-local builds with the host toolchain instead.
+.PHONY			: appimage appimage-local appimage-portable
+appimage		: appimage-portable
+appimage-portable	:
+	@echo "  APPIMAGE (portable) $(APPIMAGE)"
+	$(Q)utils/build-appimage-portable.sh $(APPIMAGE)
+
+appimage-local	: $(APPIMAGE)
 
 $(APPIMAGE)		: $(BIN)/mii_emu_gl.mapp contrib/AppRun \
 						contrib/mii_emu.desktop contrib/mii-icon-64.png \

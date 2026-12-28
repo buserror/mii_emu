@@ -49,7 +49,7 @@ typedef struct mii_dd_file_t {
 typedef union mii_dd_overlay_header_t {
 	struct {
 		uint32_t 		magic;			// 'MIOV'
-		uint32_t 		version;		// 1 for now
+		uint32_t 		version;		// 2
 		uint32_t 		flags;			// unused for now
 		uint32_t 		size;			// size in blocks of original file
 		uint8_t	 		src_md5[16];	// md5 of the SOURCE disk

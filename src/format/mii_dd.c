@@ -19,6 +19,8 @@
 #include "mii_dd.h"
 #include "md5.h"
 
+#define MII_DD_OVERLAY_VERSION 2
+
 #ifndef FCC
 #define FCC(_a,_b,_c,_d) (((_a)<<24)|((_b)<<16)|((_c)<<8)|(_d))
 #endif
@@ -97,14 +99,14 @@ mii_dd_file_dispose(
 		file->dd = NULL;
 	}
 	if (file->fd >= 0) {
+		if (file->start)
+			munmap(file->start, file->size);
 		close(file->fd);
 		file->fd = -1;
-		file->map = NULL;
-	}
-	if (file->map) {
-		free(file->map);
-		file->map = NULL;
-	}
+	} else if (file->start)
+		free(file->start);
+	file->start = NULL;
+	file->map = NULL;
 	if (file->pathname) {
 		free(file->pathname);
 		file->pathname = NULL;
@@ -275,8 +277,12 @@ mii_dd_overlay_load(
 		mii_dd_file_dispose(dd->dd, file);
 		return -1;
 	}
-	if (h->version != 1) {
-		printf("Overlay file %s has invalid version\n", filename);
+	// version 1 files were written by the old code with a truncated bitmap
+	// table; the size check below rejects those. Accept version 1 here in
+	// case it has the corrected layout (useful for hand-made overlays).
+	if (h->version != 1 && h->version != MII_DD_OVERLAY_VERSION) {
+		printf("Overlay file %s has unsupported version %u\n",
+				filename, h->version);
 		mii_dd_file_dispose(dd->dd, file);
 		return -1;
 	}
@@ -297,7 +303,15 @@ mii_dd_overlay_load(
 		mii_dd_file_dispose(dd->dd, file);
 		return -1;
 	}
-	uint32_t bitmap_size = (h->size + 63) / 64;
+	uint32_t bitmap_size = ((h->size + 63) / 64) * sizeof(uint64_t);
+	uint32_t blocks_size = h->size * 512;
+	uint32_t expected_size = sizeof(*h) + bitmap_size + blocks_size;
+	if (file->size < expected_size) {
+		printf("Overlay file %s is too small (%u bytes, expected %u)\n",
+				filename, file->size, expected_size);
+		mii_dd_file_dispose(dd->dd, file);
+		return -1;
+	}
 	dd->overlay.file = file;
 	dd->overlay.file->map += sizeof(*h) + bitmap_size;
 	dd->overlay.header = (mii_dd_overlay_header_t *)dd->overlay.file->start;
@@ -325,7 +339,7 @@ mii_dd_overlay_prepare(
 	}
 	printf("%s: %s Preparing Overlay file for %s\n", __func__, dd->name, dd->file->pathname);
 	uint32_t src_blocks = dd->file->size / 512;
-	uint32_t bitmap_size = (src_blocks + 63) / 64;
+	uint32_t bitmap_size = ((src_blocks + 63) / 64) * sizeof(uint64_t);
 	uint32_t blocks_size = src_blocks * 512;
 	uint32_t size = sizeof(mii_dd_overlay_header_t) + bitmap_size + blocks_size;
 
@@ -351,7 +365,7 @@ mii_dd_overlay_prepare(
 	free(filename);
 	mii_dd_overlay_header_t h = {
 		.magic =  FCC('M','I','O','V'),
-		.version = 1,
+		.version = MII_DD_OVERLAY_VERSION,
 		.size = src_blocks,
 	};
 	// hash the whole of the file, including header

@@ -30,6 +30,7 @@ typedef struct mii_nsc_t {
 	void * 		state;		// protothread state
 	int 		bitcount;
 	int 		mode; 		// read or write;
+	mii_bank_access_t chained;	// previous callback on this page, if any
 } mii_nsc_t;
 
 static void
@@ -112,6 +113,10 @@ _mii_nsc_access(
 		return false;
 	}
 	mii_nsc_t * nsc = param;
+	if (nsc->chained.cb) {
+		if (nsc->chained.cb(bank, nsc->chained.param, addr, byte, write))
+			return true;
+	}
 	V(printf("%s PC:%04x access %s addr %04x byte %02x write %d\n",
 			__func__, nsc->mii->cpu.PC,
 			bank->name, addr, *byte, write);)
@@ -155,6 +160,24 @@ _mii_nsc_access(
 	return res;
 }
 
+/*
+ * Install an NSC decoding callback on a bank page, preserving and chaining
+ * any callback that was already installed there (e.g. the C3 internal ROM
+ * selector, or a card ROM handler). The NSC only consumes accesses once
+ * the 64-bit unlock pattern has been clocked in; otherwise it is transparent.
+ */
+static void
+_mii_nsc_install(
+		mii_t *mii,
+		mii_bank_t *bank,
+		uint8_t page)
+{
+	mii_nsc_t * nsc = calloc(1, sizeof(*nsc));
+	nsc->mii = mii;
+	nsc->chained = mii_bank_replace_access_cb(
+			bank, _mii_nsc_access, nsc, page, 0);
+}
+
 static int
 _mii_nsc_probe(
 		mii_t *mii,
@@ -163,15 +186,18 @@ _mii_nsc_probe(
 //	printf("%s %s\n", __func__, flags & MII_INIT_NSC ? "enabled" : "disabled");
 	if (!(flags & MII_INIT_NSC))
 		return 0;
-	mii_nsc_t * nsc = calloc(1, sizeof(*nsc));
-	nsc->mii = mii;
-	// This worked fine with NS.CLOCK.SYSTEM but...
-//	mii_bank_install_access_cb(&mii->bank[MII_BANK_CARD_ROM],
-//			_mii_nsc_access, nsc, 0xc1, 0);
-	/* ... A2Desktop requires the NSC to be on the main rom, the source
-	 * claims it probe the slots, but in fact, it doesnt */
-	mii_bank_install_access_cb(&mii->bank[MII_BANK_ROM],
-			_mii_nsc_access, nsc, 0xc8, 0);
+	/*
+	 * Different software clocks the phantom clock through different ROM
+	 * sockets: A2Desktop uses $C800-$C807, while e.g. 2.65BSD uses
+	 * $C300/$C301/$C304 (slot 3). Intercept both areas, whether they are
+	 * mapped to the internal ROM or to card ROM.
+	 */
+	mii_bank_t * rom = &mii->bank[MII_BANK_ROM];
+	_mii_nsc_install(mii, rom, 0xc3);
+	_mii_nsc_install(mii, rom, 0xc8);
+	mii_bank_t * card = &mii->bank[MII_BANK_CARD_ROM];
+	_mii_nsc_install(mii, card, 0xc3);
+	_mii_nsc_install(mii, card, 0xc8);
 	return 1;
 }
 

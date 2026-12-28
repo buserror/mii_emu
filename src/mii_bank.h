@@ -87,6 +87,15 @@ mii_bank_install_access_cb(
 		void *param,
 		uint8_t page,
 		uint8_t end);
+/* Same as above, without the log line; returns the previous callback
+ * (head page only) so the caller can chain to it. */
+mii_bank_access_t
+mii_bank_replace_access_cb(
+		mii_bank_t *bank,
+		mii_bank_access_cb cb,
+		void *param,
+		uint8_t page,
+		uint8_t end);
 
 static inline void
 mii_bank_poke(

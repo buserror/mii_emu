@@ -46,6 +46,18 @@ typedef struct mii_mb_t {
 	mii_bank_access_t  old_access; // for chaining in Stealth mode
 } mii_mb_t;
 
+static void
+_mii_mb_update_irq(				   //
+	mii_mb_t  *mb,
+	mb_clock_t *clock)
+{
+	uint32_t irq = mb_io_sync(mb->mb, clock);
+	if (irq & MB_CARD_IRQ)
+		mii_irq_raise(mb->mii, mb->irq_num);
+	else
+		mii_irq_clear(mb->mii, mb->irq_num);
+}
+
 static uint64_t
 _mii_mb_timer(					   //
 	mii_t *mii,
@@ -58,11 +70,7 @@ _mii_mb_timer(					   //
 	};
 	uint64_t res = 1 + -mii_timer_get(mii, mb->timer);
 
-	uint32_t irq = mb_io_sync(mb->mb, &clock);
-	if (irq & MB_CARD_IRQ)
-		mii_irq_raise(mii, mb->irq_num);
-	else
-		mii_irq_clear(mii, mb->irq_num);
+	_mii_mb_update_irq(mb, &clock);
 
 	mb->flush_cycle_count = 128 * mb->mii->audio.clk_per_sample;
 	if (mb->flush_cycle_count < 100)
@@ -127,12 +135,7 @@ _mii_mb_romspace_access( //
 				.ref_step = MB_CLOCKS_PHI0_CYCLE,
 				.ts = mb->mii->cpu.total_cycle * MB_CLOCKS_PHI0_CYCLE,
 			};
-			uint32_t irq = mb_io_sync(mb->mb, &clock);
-
-			if (irq & MB_CARD_IRQ)
-				mii_irq_raise(mb->mii, mb->irq_num);
-			else
-				mii_irq_clear(mb->mii, mb->irq_num);
+			_mii_mb_update_irq(mb, &clock);
 
 			uint8_t offset = addr & 0xff;
 			/*
@@ -161,6 +164,10 @@ _mii_mb_romspace_access( //
 
 			if (write) {
 				mb_io_write(mb->mb, *byte, addr & 0xff);
+				// a write (e.g. clearing IFR/IER) may have changed
+				// the IRQ state; update the shared line immediately
+				// so a CLI/RTI cannot see a stale IRQ.
+				_mii_mb_update_irq(mb, &clock);
 			} else if (mb->init_done) {
 				/*
 					* Even when active, we only intercept registers that the
@@ -169,6 +176,9 @@ _mii_mb_romspace_access( //
 				uint8_t reg = offset & 0x0f;
 				if (reg != 0x0a && reg != 0x0c) {
 					mb_io_read(mb->mb, byte, addr & 0xff);
+					// reading T1CL/T2CL clears the IFR; refresh the
+					// shared IRQ line before returning to the CPU.
+					_mii_mb_update_irq(mb, &clock);
 				} else {
 					// Fall through to ROM for SR and PCR
 					goto fallback;

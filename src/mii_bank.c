@@ -113,6 +113,45 @@ mii_bank_read(
 }
 
 
+static mii_bank_access_t
+_mii_bank_set_access_cb(
+		mii_bank_t *bank,
+		mii_bank_access_cb cb,
+		void *param,
+		uint8_t page,
+		uint8_t end,
+		bool warn)
+{
+	mii_bank_access_t old = {};
+	if (!end)
+		end = page;
+	if ((page << 8) < bank->base || (end << 8) > (bank->base + bank->size * 256)) {
+		printf("%s %s INVALID access cb %p param %p page %02x-%02x\n",
+					__func__, bank->name, cb, param, page, end);
+		return old;
+	}
+	page -= bank->base >> 8;
+	end -= bank->base >> 8;
+	if (!bank->access) {
+		bank->access = calloc(1, bank->size * sizeof(bank->access[0]));
+	}
+	if (warn)
+		printf("%s %s install access cb page %02x:%02x\n",
+				__func__, bank->name, page, end);
+	for (int i = page; i <= end; i++) {
+		if (bank->access[i].cb) {
+			if (warn)
+				printf("%s %s page %02x already has a callback\n",
+						__func__, bank->name, i);
+			if (i == page)
+				old = bank->access[i];
+		}
+		bank->access[i].cb = cb;
+		bank->access[i].param = param;
+	}
+	return old;
+}
+
 void
 mii_bank_install_access_cb(
 		mii_bank_t *bank,
@@ -121,25 +160,16 @@ mii_bank_install_access_cb(
 		uint8_t page,
 		uint8_t end)
 {
-	if (!end)
-		end = page;
-	if ((page << 8) < bank->base || (end << 8) > (bank->base + bank->size * 256)) {
-		printf("%s %s INVALID install access cb %p param %p page %02x-%02x\n",
-					__func__, bank->name, cb, param, page, end);
-		return;
-	}
-	page -= bank->base >> 8;
-	end -= bank->base >> 8;
-	if (!bank->access) {
-		bank->access = calloc(1, bank->size * sizeof(bank->access[0]));
-	}
-	printf("%s %s install access cb page %02x:%02x\n",
-			__func__, bank->name, page, end);
-	for (int i = page; i <= end; i++) {
-		if (bank->access[i].cb)
-			printf("%s %s page %02x already has a callback\n",
-					__func__, bank->name, i);
-		bank->access[i].cb = cb;
-		bank->access[i].param = param;
-	}
+	_mii_bank_set_access_cb(bank, cb, param, page, end, true);
+}
+
+mii_bank_access_t
+mii_bank_replace_access_cb(
+		mii_bank_t *bank,
+		mii_bank_access_cb cb,
+		void *param,
+		uint8_t page,
+		uint8_t end)
+{
+	return _mii_bank_set_access_cb(bank, cb, param, page, end, false);
 }
